@@ -2311,7 +2311,7 @@ export class KuroCatEngine3D {
       }
     }
 
-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
+    const dt = Math.min(0.12, Math.max(0.001, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
     this.update(dt);
     this.renderer.render(this.scene, this.camera);

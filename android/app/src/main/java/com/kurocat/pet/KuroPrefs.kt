@@ -21,6 +21,7 @@ object KuroPrefs {
         KuroSkinOption("tuxedo", "🐄", "奶牛猫", 0xFFD8E2F0.toInt()),
         KuroSkinOption("siamese", "🤎", "暹罗猫", 0xFFD4A373.toInt()),
         KuroSkinOption("dafeiyu", "🐳", "大肥鱼", 0xFF5CC8FF.toInt()),
+        KuroSkinOption("feifei", "✈️", "小飞飞", 0xFFFF9EBB.toInt()),
     )
 
     private fun sp(ctx: Context) = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)

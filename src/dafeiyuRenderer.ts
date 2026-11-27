@@ -12,6 +12,11 @@ export interface DaFeiYuLayout {
   kbTiltRad: number;
   mouseBtnX: number;
   mouseBtnY: number;
+  mouseX?: number;
+  mouseY?: number;
+  isCatFacing?: boolean;
+  mouseLeftPress?: number;
+  mouseRightPress?: number;
   cursor: { x: number; y: number } | null;
   mouseNX: number;
   mouseLeft: boolean;
@@ -23,6 +28,9 @@ export interface DaFeiYuLayout {
   privacyTypingAt: number;
   is108: boolean;
   peekAmount?: number;
+  cursorWX?: number;
+  cursorWY?: number;
+  cursorActiveAt?: number;
 }
 
 interface HandState {

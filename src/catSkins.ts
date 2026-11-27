@@ -358,6 +358,10 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
   };
 }
 
+export function isHumanoidSkin(id: string | undefined | null): boolean {
+  return id === 'dafeiyu' || id === 'feifei';
+}
+
 export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
   {
     id: 'black',
@@ -388,5 +392,15 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     eyeColorTop: '#2563eb',
     accentColor: '#5cc8ff',
     accentSideColor: '#2563eb',
+  },
+  {
+    id: 'feifei',
+    name: '小飞飞',
+    emoji: '✈️',
+    builtin: true,
+    furColor: '#f6b6c4',
+    eyeColorTop: '#4a2f27',
+    accentColor: '#ff9ebb',
+    accentSideColor: '#d96288',
   },
 ];

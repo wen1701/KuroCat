@@ -390,6 +390,7 @@ export const KUROCAT_I18N: Record<Locale, KuroCatI18nBundle> = {
       tuxedo: '奶牛猫',
       siamese: '暹罗猫',
       dafeiyu: '大肥鱼',
+      feifei: '小飞飞',
     },
     tailModeShort: {
       smart: '尾巴：智能',
@@ -720,6 +721,7 @@ export const KUROCAT_I18N: Record<Locale, KuroCatI18nBundle> = {
       tuxedo: 'Tuxedo',
       siamese: 'Siamese',
       dafeiyu: 'BigFish',
+      feifei: 'FeiFei',
     },
     tailModeShort: {
       smart: 'Tail: Smart',
@@ -1050,6 +1052,7 @@ export const KUROCAT_I18N: Record<Locale, KuroCatI18nBundle> = {
       tuxedo: 'ハチワレ',
       siamese: 'シャム猫',
       dafeiyu: 'クジラ娘',
+      feifei: 'フェイフェイ',
     },
     tailModeShort: {
       smart: 'しっぽ：スマート',
@@ -1380,6 +1383,7 @@ export const KUROCAT_I18N: Record<Locale, KuroCatI18nBundle> = {
       tuxedo: '턱시도',
       siamese: '샴 고양이',
       dafeiyu: '고래소녀',
+      feifei: '페이페이',
     },
     tailModeShort: {
       smart: '꼬리: 스마트',
@@ -1710,6 +1714,7 @@ export const KUROCAT_I18N: Record<Locale, KuroCatI18nBundle> = {
       tuxedo: 'Esmoquin',
       siamese: 'Siamés',
       dafeiyu: 'BigFish',
+      feifei: 'FeiFei',
     },
     tailModeShort: {
       smart: 'Cola: Intel.',
@@ -2040,6 +2045,7 @@ export const KUROCAT_I18N: Record<Locale, KuroCatI18nBundle> = {
       tuxedo: 'Frajola',
       siamese: 'Siamês',
       dafeiyu: 'BigFish',
+      feifei: 'FeiFei',
     },
     tailModeShort: {
       smart: 'Cauda: Intel.',
@@ -2370,6 +2376,7 @@ export const KUROCAT_I18N: Record<Locale, KuroCatI18nBundle> = {
       tuxedo: 'Смокинг',
       siamese: 'Сиамский',
       dafeiyu: 'BigFish',
+      feifei: 'Фэйфэй',
     },
     tailModeShort: {
       smart: 'Хвост: Умный',
@@ -2700,6 +2707,7 @@ export const KUROCAT_I18N: Record<Locale, KuroCatI18nBundle> = {
       tuxedo: 'Tuxedo',
       siamese: 'Siamkatze',
       dafeiyu: 'BigFish',
+      feifei: 'FeiFei',
     },
     tailModeShort: {
       smart: 'Schwanz: Smart',

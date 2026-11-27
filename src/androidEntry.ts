@@ -5,6 +5,7 @@ import {
   type TailKeyMode,
 } from './catEngine';
 import { BUILTIN_WEB_CATS } from '../website/src/builtinCats';
+import { isHumanoidSkin } from './catSkins';
 import { catAudio } from './audio';
 import {
   getKeyboardLayout,
@@ -122,7 +123,7 @@ function applySettings(payload: AndroidSettingsPayload): void {
   if (typeof payload.headphones === 'boolean') {
     currentHeadphones = payload.headphones;
   }
-  engine.setHeadphones(currentHeadphones && skin.id !== 'dafeiyu');
+  engine.setHeadphones(currentHeadphones && !isHumanoidSkin(skin.id));
 
   if (payload.tailKeyMode !== undefined) {
     const mode: TailKeyMode =
@@ -293,7 +294,7 @@ const bridge = {
     const clientX = rect.left + clampedX * (rect.width || canvas.clientWidth || 1);
     const clientY = rect.top + clampedY * (rect.height || canvas.clientHeight || 1);
     const zone = engine.onCatTapAtClientPoint(clientX, clientY);
-    if (zone === 'head' || zone === null || engine.catBreed === 'dafeiyu') {
+    if (zone === 'head' || zone === null || isHumanoidSkin(engine.catBreed)) {
       triggerPetBurst();
     } else {
       cancelPetBurst();

@@ -7,7 +7,9 @@ import {
 } from '../../src/catEngine';
 import { catAudio } from '../../src/audio';
 import { resolveKeyByVk, type KeyboardLayoutId } from '../../src/keyboardLayout';
+import { isHumanoidSkin } from '../../src/catSkins';
 import { BUILTIN_WEB_CATS } from './builtinCats';
+import { initFeiFeiTuner, type FeiFeiTunerHandle } from './feifeiTuner';
 import {
   KUROCAT_I18N,
   applyStaticI18n,
@@ -467,15 +469,36 @@ function initPlayground(): void {
   let lastOrbitX = 0;
   let lastOrbitY = 0;
 
+  const initialSkinFromUrlOrSession = (() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get('skin');
+      if (q && BUILTIN_WEB_CATS.some((c) => c.id === q)) return q;
+      const s = sessionStorage.getItem('kurocat_pg_skin_v1');
+      if (s && BUILTIN_WEB_CATS.some((c) => c.id === s)) return s;
+    } catch {
+      // ignore
+    }
+    return 'black';
+  })();
+
   let currentLayout: KeyboardLayoutId = '65';
   let currentOrient: KeyboardOrientation = 'cat';
-  let currentSkinId = 'black';
+  let currentSkinId = initialSkinFromUrlOrSession;
   let currentTailMode: TailKeyMode = 'smart';
   let currentTailKeyIds: string[] = [...DEFAULT_TAIL_KEY_IDS];
   let tailPickerOpen = false;
   let tailPickerHintOverride: (() => string) | null = null;
   let autoDemoRunning = true;
   let autoDemoTimer: number | null = null;
+  let feifeiTuner: FeiFeiTunerHandle | null = null;
+
+  const persistSelectedSkin = (id: string) => {
+    try {
+      sessionStorage.setItem('kurocat_pg_skin_v1', id);
+    } catch {
+      // ignore
+    }
+  };
 
   const statusPill = document.getElementById('stage-status-pill');
   const stageHint = document.getElementById('stage-hint');
@@ -492,7 +515,7 @@ function initPlayground(): void {
   const wants3D = () =>
     Boolean(canvas3d) &&
     preferredRenderMode === '3d' &&
-    currentSkinId !== 'dafeiyu' &&
+    !isHumanoidSkin(currentSkinId) &&
     !tailPickerOpen &&
     !webgl3dBlocked;
 
@@ -502,7 +525,7 @@ function initPlayground(): void {
     engine3d.setRenderStyle('3d');
     engine3d.setCatSkin(getActiveSkin());
     engine3d.setCollar(currentCollar);
-    engine3d.setHeadphones(headphonesOn && currentSkinId !== 'dafeiyu');
+    engine3d.setHeadphones(headphonesOn && !isHumanoidSkin(currentSkinId));
     engine3d.setKeyboardConfig(currentLayout, currentOrient);
     engine3d.setTailKeyConfig(currentTailMode, currentTailKeyIds);
     engine3d.setPrivacyMode(engine.privacyMode);
@@ -515,7 +538,8 @@ function initPlayground(): void {
     });
     webCollarRow?.classList.toggle('hidden', !use3d);
     btnWebOrbit?.classList.toggle('hidden', !use3d);
-    btnWebHeadphones?.classList.toggle('hidden', currentSkinId === 'dafeiyu');
+    btnWebHeadphones?.classList.toggle('hidden', isHumanoidSkin(currentSkinId));
+    feifeiTuner?.syncVisibility();
     if (!use3d) {
       orbitMode = false;
       orbitDragging = false;
@@ -629,9 +653,17 @@ function initPlayground(): void {
     }
   };
 
-  engine.setCatAppearance('black', BUILTIN_WEB_CATS[0]);
+  const initialSkinObj = getActiveSkin();
+  engine.setCatAppearance(initialSkinObj.id, initialSkinObj);
   engine.setKeyboardConfig(currentLayout, currentOrient);
   engine.start();
+  feifeiTuner = initFeiFeiTuner({
+    engine,
+    getCurrentSkinId: () => currentSkinId,
+    stopAutoDemoIfRunning: () => {
+      if (autoDemoRunning) stopAutoDemo();
+    },
+  });
   syncTailUI();
   syncRenderEngine();
 
@@ -646,9 +678,10 @@ function initPlayground(): void {
     btn.addEventListener('click', () => {
       const m = btn.dataset.webRendermode === '2d' ? '2d' : '3d';
       preferredRenderMode = m;
-      if (m === '3d' && currentSkinId === 'dafeiyu') {
+      if (m === '3d' && isHumanoidSkin(currentSkinId)) {
         const black = BUILTIN_WEB_CATS[0];
         currentSkinId = black.id;
+        persistSelectedSkin(black.id);
         engine.setCatAppearance(black.id, black);
         skinHost?.querySelectorAll('.skin-btn').forEach((el) => {
           el.classList.toggle('active', (el as HTMLElement).dataset.skinId === black.id);
@@ -666,8 +699,8 @@ function initPlayground(): void {
   btnWebHeadphones?.addEventListener('click', () => {
     headphonesOn = !headphonesOn;
     btnWebHeadphones.classList.toggle('active', headphonesOn);
-    engine.setHeadphones(headphonesOn && currentSkinId !== 'dafeiyu');
-    engine3d?.setHeadphones(headphonesOn && currentSkinId !== 'dafeiyu');
+    engine.setHeadphones(headphonesOn && !isHumanoidSkin(currentSkinId));
+    engine3d?.setHeadphones(headphonesOn && !isHumanoidSkin(currentSkinId));
   });
 
   // 3D collar switcher
@@ -719,9 +752,10 @@ function initPlayground(): void {
       btn.textContent = `${skin.emoji || '🐱'} ${i18n.skins[skin.id] || skin.name}`;
       btn.addEventListener('click', () => {
         currentSkinId = skin.id;
+        persistSelectedSkin(skin.id);
         engine.setCatAppearance(skin.id, skin);
-        engine.setHeadphones(headphonesOn && skin.id !== 'dafeiyu');
-        if (skin.id !== 'dafeiyu') {
+        engine.setHeadphones(headphonesOn && !isHumanoidSkin(skin.id));
+        if (!isHumanoidSkin(skin.id)) {
           engine3d?.setCatSkin(skin);
           engine3d?.setHeadphones(headphonesOn);
         }
@@ -954,10 +988,11 @@ function initPlayground(): void {
       manualPrivacyPinned = false;
       syncPrivacyState();
     }
-    if (currentSkinId === 'dafeiyu') {
+    if (isHumanoidSkin(currentSkinId)) {
       const black = BUILTIN_WEB_CATS.find((c) => c.id === 'black');
       if (black) {
         currentSkinId = black.id;
+        persistSelectedSkin(black.id);
         engine.setCatAppearance(black.id, black);
         engine3d?.setCatSkin(black);
         syncRenderEngine();
@@ -978,6 +1013,16 @@ function initPlayground(): void {
     engine3d?.triggerCrossDemo();
   });
   document.getElementById('btn-sleep-demo')?.addEventListener('click', () => {
+    if (currentSkinId === 'feifei') {
+      if (autoDemoRunning) stopAutoDemo();
+      if (manualPrivacyPinned) {
+        manualPrivacyPinned = false;
+        syncPrivacyState();
+      }
+      engine.triggerSleepDemo();
+      feifeiTuner?.syncControls();
+      return;
+    }
     ensureCatForEmotion();
     engine.triggerSleepDemo();
     engine3d?.triggerSleepDemo();
