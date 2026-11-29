@@ -4,6 +4,63 @@ import shyUrl from './assets/feifei/feifei_shy.png';
 import happyUrl from './assets/feifei/feifei_happy.png';
 import planeUrl from './assets/feifei/feifei_plane.png';
 import type { DaFeiYuLayout } from './dafeiyuRenderer';
+import {
+  DEFAULT_CUSTOM_FACE,
+  DEFAULT_FACE_STUDIO_CONFIG,
+  DEFAULT_SAVED_FACES,
+  FEIFEI_FACE_BROW_OPTIONS,
+  FEIFEI_FACE_EYE_OPTIONS,
+  FEIFEI_FACE_FULL_OPTIONS,
+  FEIFEI_FACE_FX_OPTIONS,
+  FEIFEI_FACE_MOUTH_OPTIONS,
+  FEIFEI_FACE_PRESET_OPTIONS,
+  formatCustomFaceKaomoji,
+  getCustomFaceBlushBoost,
+  getCustomFaceDesiredFrameMs,
+  randomCustomFaceSpec,
+  renderCustomFaceSpec,
+  sanitizeCustomFaceSpec,
+  sanitizeFaceStudioConfig,
+  type FaceAnchorMetrics,
+  type FacePartOption,
+  type FacePresetCategory,
+  type FeiFeiCustomFaceSpec,
+  type FeiFeiFaceBindMode,
+  type FeiFeiFaceBrowStyle,
+  type FeiFeiFaceEyeStyle,
+  type FeiFeiFaceFullMode,
+  type FeiFeiFaceFxStyle,
+  type FeiFeiFaceMouthStyle,
+  type FeiFeiFacePresetOption,
+  type FeiFeiFaceStudioConfig,
+  type FeiFeiSavedFacePreset,
+} from './feifeiFaceBuilder';
+
+export {
+  DEFAULT_CUSTOM_FACE,
+  DEFAULT_FACE_STUDIO_CONFIG,
+  DEFAULT_SAVED_FACES,
+  FEIFEI_FACE_BROW_OPTIONS,
+  FEIFEI_FACE_EYE_OPTIONS,
+  FEIFEI_FACE_FULL_OPTIONS,
+  FEIFEI_FACE_FX_OPTIONS,
+  FEIFEI_FACE_MOUTH_OPTIONS,
+  FEIFEI_FACE_PRESET_OPTIONS,
+  formatCustomFaceKaomoji,
+  type FaceAnchorMetrics,
+  type FacePartOption,
+  type FacePresetCategory,
+  type FeiFeiCustomFaceSpec,
+  type FeiFeiFaceBindMode,
+  type FeiFeiFaceBrowStyle,
+  type FeiFeiFaceEyeStyle,
+  type FeiFeiFaceFullMode,
+  type FeiFeiFaceFxStyle,
+  type FeiFeiFaceMouthStyle,
+  type FeiFeiFacePresetOption,
+  type FeiFeiFaceStudioConfig,
+  type FeiFeiSavedFacePreset,
+};
 
 interface HandState {
   x: number;
@@ -36,27 +93,28 @@ interface FloatingParticle {
 const SPRITE_W = 240;
 const SPRITE_H = 312;
 const FEIFEI_TUNING_STORAGE_KEY = 'kurocat_feifei_tuning_v1';
+const FEIFEI_FACE_STUDIO_STORAGE_KEY = 'kurocat_feifei_face_studio_v2';
 
 export type FeiFeiPoseOverride = 'auto' | 'idle' | 'typing' | 'mouse' | 'happy';
 
 export type FeiFeiTypingTier = 1 | 2 | 3;
 
 export type FeiFeiExpressionId =
-  | 't1_pout'
-  | 't1_smile'
-  | 't1_cat'
+  | 't1_smug'
+  | 't1_sparkle'
+  | 't1_wink'
   | 't2_fluster'
-  | 't2_cheer'
+  | 't2_shock'
   | 't2_puff'
   | 't3_grit'
   | 't3_huff'
   | 't3_dizzy'
-  | 't3_daze';
+  | 't3_big_x';
 
 export type FeiFeiExpressionOverride = 'auto' | FeiFeiExpressionId;
 
-export type FeiFeiIdleActivity = 'none' | 'sleep' | 'draw' | 'lollipop';
-export type FeiFeiIdleActivityOverride = 'auto' | 'sleep' | 'draw' | 'lollipop';
+export type FeiFeiIdleActivity = 'none' | 'sleep' | 'draw' | 'lollipop' | 'milk';
+export type FeiFeiIdleActivityOverride = 'auto' | 'sleep' | 'draw' | 'lollipop' | 'milk';
 
 export interface FeiFeiExpressionOption {
   id: FeiFeiExpressionId;
@@ -74,7 +132,7 @@ export interface FeiFeiIdleActivityOption {
 }
 
 export interface FeiFeiActiveMoodInfo {
-  mode: 'privacy' | 'happy' | 'idle_activity' | 'typing_tier' | 'idle';
+  mode: 'privacy' | 'happy' | 'custom_face' | 'idle_activity' | 'typing_tier' | 'idle';
   tier: 0 | 1 | 2 | 3;
   expressionId: FeiFeiExpressionId | null;
   idleActivity: FeiFeiIdleActivity;
@@ -82,28 +140,37 @@ export interface FeiFeiActiveMoodInfo {
 }
 
 export const FEIFEI_EXPRESSION_OPTIONS: ReadonlyArray<FeiFeiExpressionOption> = [
-  { id: 't1_pout', tier: 1, kaomoji: '( ˘ ³˘ )', label: '嘟嘴哼歌', tip: '一级连打：悠闲嘟嘴哼歌，偶尔冒小音符' },
-  { id: 't1_smile', tier: 1, kaomoji: '( ˊ ᵕ ˋ )', label: '弯眼微笑', tip: '一级连打：温柔弯眼微笑（原画立绘）' },
-  { id: 't1_cat', tier: 1, kaomoji: '( ˶ˆ ꒳ ˆ˵ )', label: '猫嘴浅笑', tip: '一级连打：软萌弯眼配小猫嘴' },
+  { id: 't1_smug', tier: 1, kaomoji: '( ¬ ω ¬ )', label: '小得瑟', tip: '一级连打：半眯斜眼 + 软萌猫嘴 + 温柔短眉 + 清爽原颊，敲字悠闲小得瑟' },
+  { id: 't1_sparkle', tier: 1, kaomoji: '( ✦ D ✦ )', label: '亮晶晶', tip: '一级连打：绘本亮晶晶星星大眼 + 粉嫩张嘴笑，偶尔冒小星芒' },
+  { id: 't1_wink', tier: 1, kaomoji: '( > ● 😋 )', label: '俏皮Wink', tip: '一级连打：左眼俏皮 Wink + 吐小舌头，右眼还会实时追随按键' },
   { id: 't2_fluster', tier: 2, kaomoji: '( > ﹏ < )', label: '手忙脚乱', tip: '二级加速：挤眼波浪嘴配小汗滴与紧张微抖' },
-  { id: 't2_cheer', tier: 2, kaomoji: '( > ᴗ < )', label: '元气挤眼', tip: '二级加速：开心带劲的元气挤眼笑' },
+  { id: 't2_shock', tier: 2, kaomoji: '( O o O )💦', label: '惊呆白圆眼', tip: '二级加速：绘本纯白圆眼 + 惊讶小粉嘴 + 慌张飞溅小水滴' },
   { id: 't2_puff', tier: 2, kaomoji: '( > ₃ < )', label: '鼓腮憋气', tip: '二级加速：挤眼鼓起小脸颊用力敲键盘' },
   { id: 't3_grit', tier: 3, kaomoji: '( #ˋ 皿 ´ )💢', label: '咬牙暴走', tip: '三级过载：咬牙切齿微抖 + 额头跳动青筋' },
   { id: 't3_huff', tier: 3, kaomoji: '( ˋ へ ´ )💢', label: '气鼓鼓', tip: '三级过载：倒八字眉奶凶撇嘴 + 额头青筋' },
   { id: 't3_dizzy', tier: 3, kaomoji: '( @ _ @ )', label: '蚊香眼', tip: '三级过载：双眼螺旋持续旋转 + 头顶转圈小星星' },
-  { id: 't3_daze', tier: 3, kaomoji: '( ꒪ ⌓ ꒪ )', label: '灵魂出窍', tip: '三级过载：大脑宕机失焦呆眼 + 飘出一缕小灵魂' },
+  { id: 't3_big_x', tier: 3, kaomoji: '( ╳〰 )', label: '吓坏大X脸', tip: '三级过载：绘本额头吓蓝 + 整脸大叉叉 ╳ + 抖动粉色波浪嘴' },
 ];
+
+const BUILTIN_TYPING_FACE_RECIPES: Partial<Record<FeiFeiExpressionId, FeiFeiCustomFaceSpec>> = {
+  t1_smug: { fullFace: 'none', eyes: 'half_lid', mouth: 'cat_w', brows: 'soft', fx: 'none' },
+  t1_sparkle: { fullFace: 'none', eyes: 'sparkle', mouth: 'open_d', brows: 'happy', fx: 'sparkle_cross' },
+  t1_wink: { fullFace: 'none', eyes: 'wink_l', mouth: 'blep', brows: 'happy', fx: 'nose_hatch' },
+  t2_shock: { fullFace: 'none', eyes: 'white_shock', mouth: 'small_o', brows: 'none', fx: 'sweat_splash' },
+  t3_big_x: { fullFace: 'big_x', eyes: 'chevron', mouth: 'peanut_wobble', brows: 'none', fx: 'scared_blue' },
+};
 
 export const FEIFEI_IDLE_ACTIVITY_OPTIONS: ReadonlyArray<FeiFeiIdleActivityOption> = [
   { id: 'sleep', emoji: '💤', label: '打瞌睡', tip: '长待机自动随机触发：钓鱼点头、呼吸鼻涕泡与飘浮 Zzz' },
   { id: 'draw', emoji: '🎨', label: '画肖像', tip: '长待机自动随机触发：一边抬头打量屏幕前的你一边认真作画，最后得意翻板展示灵魂乱画！' },
   { id: 'lollipop', emoji: '🍭', label: '吃棒棒糖', tip: '长待机自动随机触发：举起草莓漩涡棒棒糖一凑一退幸福嘬糖' },
+  { id: 'milk', emoji: '🍼', label: '开心喝奶', tip: '长待机自动随机触发：双手抱着小奶瓶幸福嘬嘬嘬，喝得脸颊红扑扑！' },
 ];
 
 const TIER_EXPRESSION_POOLS: Record<FeiFeiTypingTier, readonly FeiFeiExpressionId[]> = {
-  1: ['t1_pout', 't1_smile', 't1_cat'],
-  2: ['t2_fluster', 't2_cheer', 't2_puff'],
-  3: ['t3_grit', 't3_huff', 't3_dizzy', 't3_daze'],
+  1: ['t1_smug', 't1_sparkle', 't1_wink'],
+  2: ['t2_fluster', 't2_shock', 't2_puff'],
+  3: ['t3_grit', 't3_huff', 't3_dizzy', 't3_big_x'],
 };
 
 const EXPRESSION_OPTION_MAP: Readonly<Record<FeiFeiExpressionId, FeiFeiExpressionOption>> =
@@ -119,6 +186,7 @@ const IDLE_ACTIVITY_POOL: ReadonlyArray<Exclude<FeiFeiIdleActivity, 'none'>> = [
   'sleep',
   'draw',
   'lollipop',
+  'milk',
 ];
 
 export interface FeiFeiTuningConfig {
@@ -231,6 +299,28 @@ function saveStoredFeiFeiTuning(cfg: FeiFeiTuningConfig): void {
   }
 }
 
+function loadStoredFaceStudioConfig(): FeiFeiFaceStudioConfig {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return sanitizeFaceStudioConfig(DEFAULT_FACE_STUDIO_CONFIG);
+    }
+    const text = localStorage.getItem(FEIFEI_FACE_STUDIO_STORAGE_KEY);
+    if (!text) return sanitizeFaceStudioConfig(DEFAULT_FACE_STUDIO_CONFIG);
+    return sanitizeFaceStudioConfig(JSON.parse(text));
+  } catch {
+    return sanitizeFaceStudioConfig(DEFAULT_FACE_STUDIO_CONFIG);
+  }
+}
+
+function saveStoredFaceStudioConfig(cfg: FeiFeiFaceStudioConfig): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(FEIFEI_FACE_STUDIO_STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    // Ignore storage quota / private mode restrictions
+  }
+}
+
 /**
  * FeiFei (小飞飞 / 粉裙小女孩) companion renderer for KuroCat.
  * Hand-drawn warm watercolor storybook girl in a pastel-pink ruffled lace pinafore dress
@@ -261,11 +351,12 @@ export class FeiFeiRenderer {
   private moodTier: 0 | 1 | 2 | 3 = 0;
   private moodChangedAt = -10000;
   private activeTierExpr: FeiFeiExpressionId | null = null;
-  private lastTierExpr: Partial<Record<FeiFeiTypingTier, FeiFeiExpressionId>> = {};
+  private activeTierCustomFace: FeiFeiSavedFacePreset | null = null;
+  private lastTierChoiceKey: Partial<Record<FeiFeiTypingTier, string>> = {};
   private nextBlinkAt = performance.now() + 3600 + Math.random() * 2600;
   private blinkUntil = 0;
 
-  // Idle long-wait activity state machine (打瞌睡 / 画肖像 / 吃棒棒糖)
+  // Idle long-wait activity state machine (打瞌睡 / 画肖像 / 吃棒棒糖 / 开心喝奶)
   private autoIdleActivity: FeiFeiIdleActivity = 'none';
   private lastIdleActivity: Exclude<FeiFeiIdleActivity, 'none'> | null = null;
   private idleActivityStartedAt = performance.now();
@@ -277,6 +368,8 @@ export class FeiFeiRenderer {
   private nextSleepZAt = 0;
   private lastLollipopHeartCycle = -1;
   private lastDrawRevealCycle = -1;
+  private lastMilkHeartCycle = -1;
+  private lastMilkSuckBeat = -1;
 
   // Live2D eye gaze offset in native 240x312 sprite pixel coordinates
   private eyeGazeX = 0;
@@ -345,6 +438,7 @@ export class FeiFeiRenderer {
   private rings: BreezeRing[] = [];
   private particles: FloatingParticle[] = [];
   private tuning: FeiFeiTuningConfig = loadStoredFeiFeiTuning();
+  private faceStudio: FeiFeiFaceStudioConfig = loadStoredFaceStudioConfig();
   private poseOverride: FeiFeiPoseOverride = 'auto';
   private expressionOverride: FeiFeiExpressionOverride = 'auto';
   private idleActivityOverride: FeiFeiIdleActivityOverride = 'auto';
@@ -438,6 +532,10 @@ export class FeiFeiRenderer {
 
   public setExpressionOverride(expr: FeiFeiExpressionOverride): void {
     this.expressionOverride = expr;
+    if (this.faceStudio.active) {
+      this.faceStudio.active = false;
+      saveStoredFaceStudioConfig(this.faceStudio);
+    }
     if (expr !== 'auto') {
       this.idleActivityOverride = 'auto';
       this.autoIdleActivity = 'none';
@@ -445,6 +543,152 @@ export class FeiFeiRenderer {
         this.poseOverride = 'auto';
       }
     }
+  }
+
+  public getFaceStudioConfig(): FeiFeiFaceStudioConfig {
+    return {
+      active: this.faceStudio.active,
+      current: { ...this.faceStudio.current },
+      saved: this.faceStudio.saved.map((s) => ({ ...s, face: { ...s.face } })),
+    };
+  }
+
+  public setCustomFace(
+    patch: Partial<FeiFeiCustomFaceSpec>,
+    activate = true,
+  ): FeiFeiFaceStudioConfig {
+    const nextPatch: Partial<FeiFeiCustomFaceSpec> = { ...patch };
+    // Choosing individual eyes/mouth/brows exits full-face mode automatically unless fullFace was explicitly provided
+    if (
+      nextPatch.fullFace === undefined &&
+      (nextPatch.eyes !== undefined || nextPatch.mouth !== undefined || nextPatch.brows !== undefined) &&
+      this.faceStudio.current.fullFace !== 'none'
+    ) {
+      nextPatch.fullFace = 'none';
+    }
+    this.faceStudio.current = sanitizeCustomFaceSpec(nextPatch, this.faceStudio.current);
+    if (activate) {
+      this.faceStudio.active = true;
+      this.expressionOverride = 'auto';
+      this.idleActivityOverride = 'auto';
+      this.autoIdleActivity = 'none';
+      if (this.poseOverride === 'happy') {
+        this.poseOverride = 'auto';
+      }
+    }
+    saveStoredFaceStudioConfig(this.faceStudio);
+    return this.getFaceStudioConfig();
+  }
+
+  public setCustomFaceActive(active: boolean): FeiFeiFaceStudioConfig {
+    this.faceStudio.active = active;
+    if (active) {
+      this.expressionOverride = 'auto';
+      this.idleActivityOverride = 'auto';
+      this.autoIdleActivity = 'none';
+      if (this.poseOverride === 'happy') {
+        this.poseOverride = 'auto';
+      }
+    }
+    saveStoredFaceStudioConfig(this.faceStudio);
+    return this.getFaceStudioConfig();
+  }
+
+  public randomizeCustomFace(): FeiFeiFaceStudioConfig {
+    return this.setCustomFace(randomCustomFaceSpec(), true);
+  }
+
+  public saveCustomFace(
+    name?: string,
+    bindMode: FeiFeiFaceBindMode = 'manual',
+  ): FeiFeiSavedFacePreset {
+    const face = { ...this.faceStudio.current };
+    const kaomoji = formatCustomFaceKaomoji(face);
+    const trimmed = name?.trim();
+    const label =
+      trimmed ||
+      (face.fullFace !== 'none'
+        ? FEIFEI_FACE_FULL_OPTIONS.find((o) => o.id === face.fullFace)?.label ?? '整脸表情'
+        : `${FEIFEI_FACE_EYE_OPTIONS.find((o) => o.id === face.eyes)?.label ?? '自定义'}·${FEIFEI_FACE_MOUTH_OPTIONS.find((o) => o.id === face.mouth)?.label ?? ''}`);
+    if (bindMode === 'idle') {
+      for (const s of this.faceStudio.saved) {
+        if (s.bindMode === 'idle') s.bindMode = 'manual';
+      }
+    }
+    const entry: FeiFeiSavedFacePreset = {
+      id: `ff_face_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name: label.slice(0, 16),
+      kaomoji,
+      face,
+      bindMode,
+    };
+    this.faceStudio.saved = [entry, ...this.faceStudio.saved].slice(0, 24);
+    saveStoredFaceStudioConfig(this.faceStudio);
+    return { ...entry, face: { ...entry.face } };
+  }
+
+  public applySavedFace(id: string): FeiFeiFaceStudioConfig {
+    const found = this.faceStudio.saved.find((s) => s.id === id);
+    if (found) {
+      this.faceStudio.current = { ...found.face };
+      this.faceStudio.active = true;
+      this.expressionOverride = 'auto';
+      this.idleActivityOverride = 'auto';
+      this.autoIdleActivity = 'none';
+      if (this.poseOverride === 'happy') {
+        this.poseOverride = 'auto';
+      }
+      saveStoredFaceStudioConfig(this.faceStudio);
+    }
+    return this.getFaceStudioConfig();
+  }
+
+  public updateSavedFaceBind(
+    id: string,
+    bindMode: FeiFeiFaceBindMode,
+  ): FeiFeiFaceStudioConfig {
+    if (bindMode === 'idle') {
+      for (const s of this.faceStudio.saved) {
+        if (s.id !== id && s.bindMode === 'idle') s.bindMode = 'manual';
+      }
+    }
+    const target = this.faceStudio.saved.find((s) => s.id === id);
+    if (target) {
+      target.bindMode = bindMode;
+      saveStoredFaceStudioConfig(this.faceStudio);
+    }
+    return this.getFaceStudioConfig();
+  }
+
+  public deleteSavedFace(id: string): FeiFeiFaceStudioConfig {
+    this.faceStudio.saved = this.faceStudio.saved.filter((s) => s.id !== id);
+    if (this.activeTierCustomFace?.id === id) {
+      this.activeTierCustomFace = null;
+    }
+    saveStoredFaceStudioConfig(this.faceStudio);
+    return this.getFaceStudioConfig();
+  }
+
+  public importFaceStudioConfig(raw: unknown): FeiFeiFaceStudioConfig {
+    this.faceStudio = sanitizeFaceStudioConfig(raw);
+    if (this.faceStudio.active) {
+      this.expressionOverride = 'auto';
+      this.idleActivityOverride = 'auto';
+      this.autoIdleActivity = 'none';
+    }
+    saveStoredFaceStudioConfig(this.faceStudio);
+    return this.getFaceStudioConfig();
+  }
+
+  public resetFaceStudioConfig(): FeiFeiFaceStudioConfig {
+    this.faceStudio = sanitizeFaceStudioConfig(DEFAULT_FACE_STUDIO_CONFIG);
+    this.activeTierCustomFace = null;
+    saveStoredFaceStudioConfig(this.faceStudio);
+    return this.getFaceStudioConfig();
+  }
+
+  private getIdleBoundCustomFace(): FeiFeiSavedFacePreset | null {
+    return this.faceStudio.saved.find((s) => s.bindMode === 'idle') ?? null;
   }
 
   public getIdleActivityOverride(): FeiFeiIdleActivityOverride {
@@ -456,6 +700,10 @@ export class FeiFeiRenderer {
     this.idleActivityOverride = act;
     if (act !== 'auto') {
       this.expressionOverride = 'auto';
+      if (this.faceStudio.active) {
+        this.faceStudio.active = false;
+        saveStoredFaceStudioConfig(this.faceStudio);
+      }
       if (this.poseOverride !== 'auto') {
         this.poseOverride = 'auto';
       }
@@ -463,6 +711,8 @@ export class FeiFeiRenderer {
       this.nextSleepZAt = now + 500;
       this.lastLollipopHeartCycle = -1;
       this.lastDrawRevealCycle = -1;
+      this.lastMilkHeartCycle = -1;
+      this.lastMilkSuckBeat = -1;
     } else {
       this.autoIdleActivity = 'none';
       this.lastInteractionAt = now;
@@ -473,6 +723,10 @@ export class FeiFeiRenderer {
   public triggerSleepDemo(): void {
     const now = performance.now();
     this.expressionOverride = 'auto';
+    if (this.faceStudio.active) {
+      this.faceStudio.active = false;
+      saveStoredFaceStudioConfig(this.faceStudio);
+    }
     this.poseOverride = 'auto';
     this.idleActivityOverride = 'auto';
     this.autoIdleActivity = 'sleep';
@@ -501,7 +755,7 @@ export class FeiFeiRenderer {
    * Returns the minimum frame interval (ms) needed to keep FeiFei's current animation crisp
    * without burning 60 FPS GPU/CPU during calm breathing or slow snoozing:
    *  - 16.67ms (60 FPS): active transitions, aerobatic tricks, key swoops, rapid sketching/flip, fast shaking/spinning moods
-   *  - 33.33ms (30 FPS): portrait observation/reveal, lollipop sipping, calm typing moods & particles
+   *  - 33.33ms (30 FPS): portrait observation/reveal, lollipop/milk sipping, calm typing moods & particles
    *  - 50ms    (20 FPS): slow breathing sleep loaf
    *  - 58ms    (~17 FPS): calm resting idle
    */
@@ -519,6 +773,10 @@ export class FeiFeiRenderer {
       return 16.67;
     }
 
+    if (this.faceStudio.active) {
+      return getCustomFaceDesiredFrameMs(this.faceStudio.current);
+    }
+
     const activeExpr =
       this.expressionOverride !== 'auto'
         ? this.expressionOverride
@@ -527,6 +785,12 @@ export class FeiFeiRenderer {
           : null;
     if (activeExpr === 't3_grit' || activeExpr === 't3_dizzy') {
       return 16.67;
+    }
+    if (activeExpr && BUILTIN_TYPING_FACE_RECIPES[activeExpr]) {
+      return getCustomFaceDesiredFrameMs(BUILTIN_TYPING_FACE_RECIPES[activeExpr]!);
+    }
+    if (this.expressionOverride === 'auto' && this.moodTier > 0 && this.activeTierCustomFace) {
+      return getCustomFaceDesiredFrameMs(this.activeTierCustomFace.face);
     }
 
     const activeIdle =
@@ -538,11 +802,16 @@ export class FeiFeiRenderer {
       }
       return 33.33;
     }
-    if (activeIdle === 'lollipop') {
+    if (activeIdle === 'lollipop' || activeIdle === 'milk') {
       return 33.33;
     }
     if (activeIdle === 'sleep') {
       return 50;
+    }
+
+    const idleCustom = this.getIdleBoundCustomFace();
+    if (idleCustom) {
+      return getCustomFaceDesiredFrameMs(idleCustom.face);
     }
 
     if (
@@ -565,9 +834,23 @@ export class FeiFeiRenderer {
     }
     const isHappy =
       this.poseOverride === 'happy' ||
-      (this.poseOverride === 'auto' && this.expressionOverride === 'auto' && this.idleActivityOverride === 'auto' && petEnergy > 0.25);
+      (this.poseOverride === 'auto' &&
+        this.expressionOverride === 'auto' &&
+        this.idleActivityOverride === 'auto' &&
+        !this.faceStudio.active &&
+        petEnergy > 0.25);
     if (isHappy) {
       return { mode: 'happy', tier: 0, expressionId: null, idleActivity: 'none', label: '🙌 摸头大笑欢呼' };
+    }
+    if (this.faceStudio.active) {
+      const kao = formatCustomFaceKaomoji(this.faceStudio.current);
+      return {
+        mode: 'custom_face',
+        tier: 0,
+        expressionId: null,
+        idleActivity: 'none',
+        label: `🎨 捏表情 · ${kao}`,
+      };
     }
     const expr = this.expressionOverride !== 'auto' ? this.expressionOverride : this.moodTier > 0 ? this.activeTierExpr : null;
     if (expr) {
@@ -578,6 +861,16 @@ export class FeiFeiRenderer {
         expressionId: expr,
         idleActivity: 'none',
         label: `${opt.tier === 1 ? '一级' : opt.tier === 2 ? '二级' : '三级'} · ${opt.kaomoji} ${opt.label}`,
+      };
+    }
+    if (this.expressionOverride === 'auto' && this.moodTier > 0 && this.activeTierCustomFace) {
+      const tierLbl = this.moodTier === 1 ? '一级' : this.moodTier === 2 ? '二级' : '三级';
+      return {
+        mode: 'typing_tier',
+        tier: this.moodTier,
+        expressionId: null,
+        idleActivity: 'none',
+        label: `${tierLbl} · ${this.activeTierCustomFace.kaomoji} ${this.activeTierCustomFace.name}`,
       };
     }
     const act = this.idleActivityOverride !== 'auto' ? this.idleActivityOverride : this.autoIdleActivity;
@@ -591,16 +884,49 @@ export class FeiFeiRenderer {
         label: opt ? `待机 · ${opt.emoji} ${opt.label}` : '待机动作',
       };
     }
+    const idleCustom = this.getIdleBoundCustomFace();
+    if (idleCustom) {
+      return {
+        mode: 'custom_face',
+        tier: 0,
+        expressionId: null,
+        idleActivity: 'none',
+        label: `✨ 常驻 · ${idleCustom.kaomoji} ${idleCustom.name}`,
+      };
+    }
     return { mode: 'idle', tier: 0, expressionId: null, idleActivity: 'none', label: '✨ 常驻待机' };
   }
 
-  private pickTierExpression(tier: FeiFeiTypingTier): FeiFeiExpressionId {
-    const pool = TIER_EXPRESSION_POOLS[tier];
-    const prev = this.lastTierExpr[tier];
-    const candidates = pool.length > 1 && prev ? pool.filter((id) => id !== prev) : pool;
+  private pickTierSelection(tier: FeiFeiTypingTier): void {
+    const bindKey: FeiFeiFaceBindMode = tier === 1 ? 't1' : tier === 2 ? 't2' : 't3';
+    type TierChoice =
+      | { kind: 'builtin'; key: string; id: FeiFeiExpressionId }
+      | { kind: 'custom'; key: string; saved: FeiFeiSavedFacePreset };
+    const pool: TierChoice[] = [
+      ...TIER_EXPRESSION_POOLS[tier].map((id): TierChoice => ({
+        kind: 'builtin',
+        key: `b:${id}`,
+        id,
+      })),
+      ...this.faceStudio.saved
+        .filter((s) => s.bindMode === bindKey)
+        .map((saved): TierChoice => ({
+          kind: 'custom',
+          key: `c:${saved.id}`,
+          saved,
+        })),
+    ];
+    const prev = this.lastTierChoiceKey[tier];
+    const candidates = pool.length > 1 && prev ? pool.filter((c) => c.key !== prev) : pool;
     const chosen = candidates[Math.floor(Math.random() * candidates.length)];
-    this.lastTierExpr[tier] = chosen;
-    return chosen;
+    this.lastTierChoiceKey[tier] = chosen.key;
+    if (chosen.kind === 'builtin') {
+      this.activeTierExpr = chosen.id;
+      this.activeTierCustomFace = null;
+    } else {
+      this.activeTierExpr = null;
+      this.activeTierCustomFace = chosen.saved;
+    }
   }
 
   private pickRandomIdleActivity(): Exclude<FeiFeiIdleActivity, 'none'> {
@@ -816,6 +1142,7 @@ export class FeiFeiRenderer {
     mouseMode: boolean,
   ): FeiFeiIdleActivity {
     if (layout.privacyMode) return 'none';
+    if (this.faceStudio.active) return 'none';
     if (this.idleActivityOverride !== 'auto') return this.idleActivityOverride;
     if (this.expressionOverride !== 'auto' || this.poseOverride !== 'auto') return 'none';
     if (isHappy || isTyping || mouseMode || this.moodTier > 0) return 'none';
@@ -823,11 +1150,25 @@ export class FeiFeiRenderer {
   }
 
   private getActiveTypingExpr(layout: DaFeiYuLayout, isHappy: boolean): FeiFeiExpressionId | null {
-    if (layout.privacyMode || isHappy) return null;
+    if (layout.privacyMode || isHappy || this.faceStudio.active) return null;
     if (this.expressionOverride !== 'auto') return this.expressionOverride;
     if (this.idleActivityOverride !== 'auto') return null;
     if (this.moodTier > 0) return this.activeTierExpr;
     return null;
+  }
+
+  private getActiveCustomFace(
+    layout: DaFeiYuLayout,
+    isHappy: boolean,
+    activeIdleAct: FeiFeiIdleActivity,
+  ): FeiFeiCustomFaceSpec | null {
+    if (layout.privacyMode || isHappy) return null;
+    if (this.faceStudio.active) return this.faceStudio.current;
+    if (this.expressionOverride !== 'auto') return null;
+    if (this.moodTier > 0 && this.activeTierCustomFace) return this.activeTierCustomFace.face;
+    if (activeIdleAct !== 'none') return null;
+    const idleBound = this.getIdleBoundCustomFace();
+    return idleBound ? idleBound.face : null;
   }
 
   private getSleepNod(now: number): number {
@@ -929,11 +1270,96 @@ export class FeiFeiRenderer {
     return { cycleIdx, lickAmt, licking: lickAmt > 0.62 };
   }
 
+  private getMilkCycle(now: number): {
+    cycleIdx: number;
+    phase: 'lift' | 'suck' | 'lower' | 'savor';
+    liftAmt: number;
+    sucking: boolean;
+    savoring: boolean;
+    suckPulse: number;
+    suckBeatIdx: number;
+    suckProgress: number;
+    cycleU: number;
+  } {
+    const cycleMs = 4800;
+    const elapsed = Math.max(0, now - this.idleActivityStartedAt);
+    const cycleIdx = Math.floor(elapsed / cycleMs);
+    const u = (elapsed % cycleMs) / cycleMs;
+
+    if (u < 0.10) {
+      const t = u / 0.10;
+      const liftAmt = t * t * (3 - 2 * t);
+      return {
+        cycleIdx,
+        phase: 'lift',
+        liftAmt,
+        sucking: liftAmt > 0.72,
+        savoring: false,
+        suckPulse: 0,
+        suckBeatIdx: -1,
+        suckProgress: 0,
+        cycleU: u,
+      };
+    }
+    if (u < 0.72) {
+      const suckProgress = (u - 0.10) / 0.62;
+      const beatFloat = suckProgress * 4;
+      const suckBeatIdx = Math.min(3, Math.floor(beatFloat));
+      const beatU = beatFloat - suckBeatIdx;
+      // Snappy "嘬!" pull on first 42% of beat, soft satisfied release on remaining 58%
+      let suckPulse: number;
+      if (beatU < 0.42) {
+        const t = beatU / 0.42;
+        suckPulse = t * t * (3 - 2 * t);
+      } else {
+        const t = (beatU - 0.42) / 0.58;
+        suckPulse = 1 - t * t * (3 - 2 * t);
+      }
+      return {
+        cycleIdx,
+        phase: 'suck',
+        liftAmt: 1,
+        sucking: true,
+        savoring: false,
+        suckPulse,
+        suckBeatIdx,
+        suckProgress,
+        cycleU: u,
+      };
+    }
+    if (u < 0.80) {
+      const t = (u - 0.72) / 0.08;
+      const liftAmt = 1 - t * t * (3 - 2 * t);
+      return {
+        cycleIdx,
+        phase: 'lower',
+        liftAmt,
+        sucking: liftAmt > 0.72,
+        savoring: liftAmt <= 0.72,
+        suckPulse: 0,
+        suckBeatIdx: -1,
+        suckProgress: 1,
+        cycleU: u,
+      };
+    }
+    return {
+      cycleIdx,
+      phase: 'savor',
+      liftAmt: 0,
+      sucking: false,
+      savoring: true,
+      suckPulse: 0,
+      suckBeatIdx: -1,
+      suckProgress: 1,
+      cycleU: u,
+    };
+  }
+
   public update(dt: number, now: number, layout: DaFeiYuLayout): void {
     this.bodyBob *= Math.exp(-12 * dt);
 
     const ov = !layout.privacyMode ? this.poseOverride : 'auto';
-    const hasExprOverride = !layout.privacyMode && this.expressionOverride !== 'auto';
+    const hasExprOverride = !layout.privacyMode && (this.expressionOverride !== 'auto' || this.faceStudio.active);
     const hasIdleOverride = !layout.privacyMode && this.idleActivityOverride !== 'auto';
 
     const isHappy =
@@ -983,40 +1409,41 @@ export class FeiFeiRenderer {
       if (this.typingHeat >= 0.32 && dwell >= 900) {
         this.moodTier = 1;
         this.moodChangedAt = now;
-        this.activeTierExpr = this.pickTierExpression(1);
+        this.pickTierSelection(1);
       }
     } else if (this.moodTier === 1) {
       if (this.typingHeat >= 0.61 && dwell >= 1350) {
         this.moodTier = 2;
         this.moodChangedAt = now;
-        this.activeTierExpr = this.pickTierExpression(2);
+        this.pickTierSelection(2);
       } else if (this.typingHeat < 0.18 && dwell >= 1100) {
         this.moodTier = 0;
         this.moodChangedAt = now;
         this.activeTierExpr = null;
+        this.activeTierCustomFace = null;
       }
     } else if (this.moodTier === 2) {
       if (this.typingHeat >= 0.86 && dwell >= 1450) {
         this.moodTier = 3;
         this.moodChangedAt = now;
-        this.activeTierExpr = this.pickTierExpression(3);
+        this.pickTierSelection(3);
       } else if (this.typingHeat < 0.42 && dwell >= 1200) {
         this.moodTier = 1;
         this.moodChangedAt = now;
-        this.activeTierExpr = this.pickTierExpression(1);
+        this.pickTierSelection(1);
       }
     } else if (this.moodTier === 3) {
       if (this.typingHeat < 0.68 && dwell >= 1300) {
         this.moodTier = 2;
         this.moodChangedAt = now;
-        this.activeTierExpr = this.pickTierExpression(2);
+        this.pickTierSelection(2);
       }
     }
 
     const peekAmt = Math.max(0, Math.min(1, layout.peekAmount ?? 0));
     const isPeeking = peekAmt > 0.08;
 
-    // 1b) Automatic long-wait idle activity scheduler (打瞌睡 / 画肖像 / 吃棒棒糖)
+    // 1b) Automatic long-wait idle activity scheduler (打瞌睡 / 画肖像 / 吃棒棒糖 / 开心喝奶)
     const canAutoIdle =
       !layout.privacyMode &&
       !isPeeking &&
@@ -1043,6 +1470,8 @@ export class FeiFeiRenderer {
           this.nextSleepZAt = now + 700;
           this.lastLollipopHeartCycle = -1;
           this.lastDrawRevealCycle = -1;
+          this.lastMilkHeartCycle = -1;
+          this.lastMilkSuckBeat = -1;
         }
       } else if (now >= this.idleActivityUntil) {
         this.autoIdleActivity = 'none';
@@ -1067,26 +1496,38 @@ export class FeiFeiRenderer {
     this.breathPhase = (this.breathPhase + dt * (3.3 - sleepSlow * 1.4)) % (Math.PI * 200);
 
     const activeTypingExpr = this.getActiveTypingExpr(layout, isHappy);
+    const activeCustomFace = this.getActiveCustomFace(layout, isHappy, activeIdleAct);
     const activeTier = activeTypingExpr ? EXPRESSION_OPTION_MAP[activeTypingExpr].tier : 0;
     const lollipopState = activeIdleAct === 'lollipop' ? this.getLollipopCycle(now) : null;
     const drawState = activeIdleAct === 'draw' ? this.getDrawCycle(now) : null;
+    const milkState = activeIdleAct === 'milk' ? this.getMilkCycle(now) : null;
 
+    const activeTypingRecipe = activeTypingExpr ? BUILTIN_TYPING_FACE_RECIPES[activeTypingExpr] ?? null : null;
+    const suppressHeatBlush = activeTypingExpr === 't3_big_x' || activeTypingExpr === 't1_smug';
     const targetBlush = Math.max(
-      this.typingHeat * 0.72,
+      suppressHeatBlush ? 0 : this.typingHeat * 0.72,
       isHappy ? 0.48 : 0,
       layout.privacyMode ? 0.46 : 0,
-      activeTier === 1
-        ? 0.44
-        : activeTier === 2
-          ? 0.62
-          : activeTypingExpr === 't3_grit' || activeTypingExpr === 't3_huff'
-            ? 0.78
-            : activeTypingExpr === 't3_dizzy'
-              ? 0.46
-              : activeTypingExpr === 't3_daze'
-                ? 0.08
+      activeCustomFace ? getCustomFaceBlushBoost(activeCustomFace) : 0,
+      activeTypingRecipe
+        ? getCustomFaceBlushBoost(activeTypingRecipe)
+        : activeTier === 1
+          ? 0.44
+          : activeTier === 2
+            ? 0.62
+            : activeTypingExpr === 't3_grit' || activeTypingExpr === 't3_huff'
+              ? 0.78
+              : activeTypingExpr === 't3_dizzy'
+                ? 0.46
                 : 0,
       lollipopState?.licking ? 0.56 : activeIdleAct === 'lollipop' ? 0.24 : 0,
+      milkState?.savoring
+        ? 0.60
+        : milkState?.sucking
+          ? 0.44 + milkState.suckPulse * 0.16
+          : activeIdleAct === 'milk'
+            ? 0.28
+            : 0,
       drawState?.phase === 'reveal' ? 0.54 : activeIdleAct === 'draw' ? 0.18 : 0,
       activeIdleAct === 'sleep' ? 0.26 : 0,
     );
@@ -1100,9 +1541,9 @@ export class FeiFeiRenderer {
     const charX = layout.is108 ? 268 : 192;
     if (isHappy && Math.random() < 0.06) {
       this.spawnParticles(charX + this.bodyShiftX, 114, 1, false);
-    } else if (activeTypingExpr === 't1_pout' && Math.random() < 0.022) {
+    } else if (activeTypingExpr === 't1_smug' && Math.random() < 0.020) {
       this.spawnMoodParticle(charX + this.bodyShiftX + 26, 128, 'note', 0.65, -0.82);
-    } else if (activeTypingExpr === 't2_cheer' && Math.random() < 0.022) {
+    } else if (activeTypingExpr === 't1_sparkle' && Math.random() < 0.024) {
       this.spawnMoodParticle(charX + this.bodyShiftX, 118, 'sparkle', 0.9, -0.95);
     } else if ((activeTypingExpr === 't3_grit' || activeTypingExpr === 't3_huff') && Math.random() < 0.026) {
       this.spawnMoodParticle(charX + this.bodyShiftX - 14, 118, 'anger', 0.8, -0.95);
@@ -1123,6 +1564,21 @@ export class FeiFeiRenderer {
       this.lastLollipopHeartCycle = lollipopState.cycleIdx;
       this.spawnMoodParticle(charX + this.bodyShiftX + 12, 122, 'heart', 0.55, -0.85);
       this.spawnMoodParticle(charX + this.bodyShiftX - 10, 128, 'sparkle', 0.75, -0.95);
+    } else if (milkState && milkState.savoring && milkState.cycleIdx !== this.lastMilkHeartCycle) {
+      this.lastMilkHeartCycle = milkState.cycleIdx;
+      this.spawnMoodParticle(charX + this.bodyShiftX + 14, 120, 'heart', 0.62, -0.88);
+      this.spawnMoodParticle(charX + this.bodyShiftX - 16, 126, 'sparkle', 0.78, -0.96);
+      this.spawnMoodParticle(charX + this.bodyShiftX + 26, 130, 'note', 0.55, -0.80);
+    } else if (milkState && milkState.phase === 'suck' && milkState.suckPulse > 0.78) {
+      const beatKey = milkState.cycleIdx * 4 + milkState.suckBeatIdx;
+      if (beatKey !== this.lastMilkSuckBeat) {
+        this.lastMilkSuckBeat = beatKey;
+        if (milkState.suckBeatIdx === 1) {
+          this.spawnMoodParticle(charX + this.bodyShiftX + 24, 132, 'note', 0.52, -0.78);
+        } else if (milkState.suckBeatIdx === 3) {
+          this.spawnMoodParticle(charX + this.bodyShiftX - 20, 128, 'heart', 0.48, -0.84);
+        }
+      }
     } else if (drawState && drawState.phase === 'reveal' && drawState.cycleIdx !== this.lastDrawRevealCycle) {
       this.lastDrawRevealCycle = drawState.cycleIdx;
       this.spawnMoodParticle(charX + this.bodyShiftX - 36, 250, 'sparkle', 0.8, -0.95);
@@ -1188,24 +1644,36 @@ export class FeiFeiRenderer {
       this.bodyTiltTarget = (Math.sin(now * 0.0032) * 0.026 - lickAmt * 0.034) * bl;
       const targetDive = lickAmt * 2.2 * bl;
       this.bodyDiveY += (targetDive - this.bodyDiveY) * (1 - Math.exp(-13 * dt));
+    } else if (activeIdleAct === 'milk' && milkState) {
+      const bl = this.idleActivityBlend;
+      // Happy cozy swaying & subtle gulp-bob while hugging milk bottle and sucking "嘬嘬嘬"!
+      const sway = Math.sin(now * 0.0044);
+      const beatDir = milkState.suckBeatIdx >= 0 ? (milkState.suckBeatIdx % 2 === 0 ? 1 : -1) : 0;
+      const suckTilt = beatDir * milkState.suckPulse * 0.032;
+      const savorSway = milkState.savoring ? Math.sin(now * 0.0072) * 0.042 : 0;
+      this.bodyShiftTarget = (sway * 2.4 + beatDir * milkState.suckPulse * 1.1) * bl;
+      this.bodyTiltTarget = (sway * 0.036 + suckTilt + savorSway) * bl;
+      const targetDive =
+        (milkState.sucking ? -1.2 + milkState.suckPulse * 1.8 : milkState.savoring ? -2.2 : 0.4) * bl;
+      this.bodyDiveY += (targetDive - this.bodyDiveY) * (1 - Math.exp(-14 * dt));
     } else if (mouseMode) {
       const baseShift = layout.is108 ? -115 : -34;
       this.bodyShiftTarget = baseShift + (layout.mouseNX - 0.5) * 12;
       this.bodyTiltTarget = -0.085;
       this.bodyDiveY += (6.5 - this.bodyDiveY) * (1 - Math.exp(-13 * dt));
     } else if (!isTyping) {
-      if (activeTypingExpr === 't1_pout') {
-        this.bodyShiftTarget = Math.sin(now * 0.0042) * 3.5;
-        this.bodyTiltTarget = Math.sin(now * 0.0042) * 0.036;
+      if (activeTypingExpr === 't1_smug') {
+        this.bodyShiftTarget = Math.sin(now * 0.0042) * 3.0;
+        this.bodyTiltTarget = Math.sin(now * 0.0042) * 0.032;
       } else if (activeTypingExpr === 't3_grit') {
         this.bodyShiftTarget = Math.sin(now * 0.052) * 1.4;
         this.bodyTiltTarget = Math.sin(now * 0.044) * 0.018;
       } else if (activeTypingExpr === 't3_dizzy') {
         this.bodyShiftTarget = Math.sin(now * 0.0036) * 4.2;
         this.bodyTiltTarget = Math.sin(now * 0.0036) * 0.052;
-      } else if (activeTypingExpr === 't3_daze') {
-        this.bodyShiftTarget = 0;
-        this.bodyTiltTarget = 0.035;
+      } else if (activeTypingExpr === 't3_big_x') {
+        this.bodyShiftTarget = Math.sin(now * 0.046) * 1.1;
+        this.bodyTiltTarget = Math.sin(now * 0.038) * 0.020;
       } else if (cursorRecentlyMoved && cursorX !== undefined) {
         const cursorBias = Math.tanh((cursorX - charX) / 240);
         this.bodyShiftTarget = cursorBias * 4.5;
@@ -1278,6 +1746,10 @@ export class FeiFeiRenderer {
       const { lickAmt } = this.getLollipopCycle(now);
       gazeTx = (1.6 - lickAmt * 0.8) * this.tuning.eyeFollowGain;
       gazeTy = (1.5 - lickAmt * 0.4) * this.tuning.eyeFollowGain;
+    } else if (activeIdleAct === 'milk') {
+      // Eager starry downward glance toward her milk bottle as she lifts it up!
+      gazeTx = 0;
+      gazeTy = 1.9 * this.tuning.eyeFollowGain;
     } else if (activeIdleAct === 'sleep') {
       gazeTx = 0;
       gazeTy = 1.2;
@@ -1361,9 +1833,9 @@ export class FeiFeiRenderer {
     const cruiseFreq =
       activeIdleAct === 'sleep'
         ? 0.0016
-        : activeTypingExpr === 't3_daze'
-          ? 0.0018
-          : activeIdleAct === 'lollipop' || drawState?.phase === 'reveal'
+        : activeTypingExpr === 't3_big_x'
+          ? 0.0068
+          : activeIdleAct === 'lollipop' || activeIdleAct === 'milk' || drawState?.phase === 'reveal'
             ? 0.0056
             : isHappy || activeTier >= 2
               ? 0.0078
@@ -1378,13 +1850,11 @@ export class FeiFeiRenderer {
     const idleBaseY =
       activeIdleAct === 'sleep'
         ? -24
-        : activeTypingExpr === 't3_daze'
-          ? -30
-          : activeIdleAct === 'draw'
-            ? drawState?.phase === 'reveal'
-              ? -64
-              : -44
-            : -58;
+        : activeIdleAct === 'draw'
+          ? drawState?.phase === 'reveal'
+            ? -64
+            : -44
+          : -58;
     const boostLift = -this.plane.boost * 11;
     const biasDriftX = this.plane.keyBiasX * 14;
     this.planeCruisePhase = (this.planeCruisePhase + dt * cruiseFreq * 1000) % (Math.PI * 200);
@@ -1487,11 +1957,9 @@ export class FeiFeiRenderer {
           this.plane.boost * 0.16 +
           (activeIdleAct === 'sleep'
             ? -0.14 * this.idleActivityBlend
-            : activeTypingExpr === 't3_daze'
-              ? -0.26
-              : activeIdleAct === 'draw'
-                ? -0.15 * this.idleActivityBlend
-                : 0);
+            : activeIdleAct === 'draw'
+              ? -0.15 * this.idleActivityBlend
+              : 0);
     const diveBank = Math.max(-0.46, Math.min(0.38, vy * 0.0011 - vx * 0.0005));
     const targetBank = idleBank * (1 - this.plane.phase) + (diveBank - 0.18) * this.plane.phase;
     if (this.plane.trickKind === 'loop' && this.plane.phase < 0.08) {
@@ -1700,6 +2168,126 @@ export class FeiFeiRenderer {
     }
   }
 
+  private getFeiFeiFaceMetrics(): FaceAnchorMetrics {
+    return {
+      lx: 95.5,
+      rx: 143.5,
+      ey: 114.6,
+      browY: 94.2,
+      mx: 119.5,
+      my: 135.2,
+      noseY: 122.4,
+      cheekLx: 85.5,
+      cheekRx: 153.5,
+      cheekY: 128.8,
+      eyeScale: this.tuning.eyeScale,
+      ink: '#4a281c',
+      softInk: '#6a3e2e',
+      skinFill: '#fde5d5',
+      gazeX: this.eyeGazeX,
+      gazeY: this.eyeGazeY,
+    };
+  }
+
+  private drawSingleLiveEye(
+    ctx: CanvasRenderingContext2D,
+    side: -1 | 1,
+    m: FaceAnchorMetrics,
+  ): void {
+    const es = m.eyeScale;
+    const scx = side === -1 ? m.lx : m.rx;
+    const scy = m.ey;
+    const srx = 9.2 * es;
+    const sry = 8.2 * es;
+    const ix = side === -1 ? m.lx + 0.7 : m.rx - 0.7;
+    const iy = m.ey;
+    const irx = 7.7 * es;
+    const iry = 8.2 * es;
+    const hlDx = -2.2 * es;
+    const hlDy = -2.8 * es;
+    const lidDrop = Math.max(0, m.gazeY * 0.85);
+    const lidLift = Math.min(0, m.gazeY * 0.22);
+    const sockCy = scy + lidDrop * 0.62 + lidLift * 0.35;
+    const sockRy = Math.max(5.0 * es, sry - lidDrop * 0.25 - lidLift * 0.12);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(scx, sockCy, srx, sockRy, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    const scleraGrad = ctx.createLinearGradient(0, sockCy - sockRy, 0, sockCy + sockRy);
+    scleraGrad.addColorStop(0.0, '#d8c5b7');
+    scleraGrad.addColorStop(0.25, '#f0e4da');
+    scleraGrad.addColorStop(1.0, '#fcf7f2');
+    ctx.fillStyle = scleraGrad;
+    ctx.fillRect(scx - srx - 2, sockCy - sockRy - 2, (srx + 2) * 2, (sockRy + 2) * 2);
+
+    const icx = ix + m.gazeX;
+    const icy = iy + m.gazeY;
+    const irisGrad = ctx.createLinearGradient(icx, icy - iry, icx, icy + iry);
+    irisGrad.addColorStop(0.0, '#36190c');
+    irisGrad.addColorStop(0.52, '#4c2615');
+    irisGrad.addColorStop(1.0, '#784126');
+    ctx.fillStyle = irisGrad;
+    ctx.beginPath();
+    ctx.ellipse(icx, icy, irx, iry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(34, 14, 7, 0.65)';
+    ctx.beginPath();
+    ctx.ellipse(
+      icx + m.gazeX * 0.15,
+      icy + m.gazeY * 0.15 - 0.2,
+      irx * 0.52,
+      iry * 0.52,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 252, 249, 0.97)';
+    ctx.beginPath();
+    ctx.arc(icx + hlDx, icy + hlDy, 1.95 * es, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(252, 244, 238, 0.80)';
+    ctx.beginPath();
+    ctx.arc(icx - hlDx * 0.85, icy - hlDy * 0.82, 0.95 * es, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(138, 92, 74, 0.34)';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.ellipse(scx, sockCy, srx, sockRy, 0, Math.PI * 0.12, Math.PI * 0.88);
+    ctx.stroke();
+
+    ctx.restore();
+
+    const lashScale = Math.sqrt(es);
+    ctx.strokeStyle = m.ink;
+    ctx.lineWidth = 2.25 * lashScale;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.ellipse(scx, sockCy + 0.3, srx + 0.35, sockRy + 0.25, 0, Math.PI * 1.03, Math.PI * 1.97);
+    ctx.stroke();
+
+    ctx.lineWidth = 1.8 * lashScale;
+    ctx.beginPath();
+    if (side === -1) {
+      const lx = scx - srx + 0.2;
+      const ly = sockCy - 1.3 * es;
+      ctx.moveTo(lx + 0.7 * es, ly + 0.6 * es);
+      ctx.lineTo(lx - 2.6 * es, ly - 1.2 * es);
+    } else {
+      const rx = scx + srx - 0.2;
+      const ry = sockCy - 1.3 * es;
+      ctx.moveTo(rx - 0.7 * es, ry + 0.6 * es);
+      ctx.lineTo(rx + 2.6 * es, ry - 1.2 * es);
+    }
+    ctx.stroke();
+  }
+
   /**
    * Big, bright, expressive 360° storybook doll eyes (rendered continuously whenever `idle`,
    * so rest and cursor-tracking share the exact same adorable enlarged eye proportions with
@@ -1712,143 +2300,30 @@ export class FeiFeiRenderer {
     idleImg: HTMLImageElement,
   ): void {
     if (!this.ensureOverlays(idleImg) || !this.eyelessStripCanvas) return;
-
-    const es = this.tuning.eyeScale;
-    const eyes: ReadonlyArray<{
-      side: -1 | 1;
-      scx: number;
-      scy: number;
-      srx: number;
-      sry: number;
-      ix: number;
-      iy: number;
-      irx: number;
-      iry: number;
-      hlDx: number;
-      hlDy: number;
-    }> = [
-      {
-        side: -1,
-        scx: 95.5,
-        scy: 114.6,
-        srx: 9.2 * es,
-        sry: 8.2 * es,
-        ix: 96.2,
-        iy: 114.6,
-        irx: 7.7 * es,
-        iry: 8.2 * es,
-        hlDx: -2.2 * es,
-        hlDy: -2.8 * es,
-      },
-      {
-        side: 1,
-        scx: 143.5,
-        scy: 114.6,
-        srx: 9.2 * es,
-        sry: 8.2 * es,
-        ix: 142.8,
-        iy: 114.6,
-        irx: 7.7 * es,
-        iry: 8.2 * es,
-        hlDx: -2.2 * es,
-        hlDy: -2.8 * es,
-      },
-    ];
-
-    const lidDrop = Math.max(0, gazeY * 0.85);
-    const lidLift = Math.min(0, gazeY * 0.22);
-
+    const m = this.getFeiFeiFaceMetrics();
+    m.gazeX = gazeX;
+    m.gazeY = gazeY;
     ctx.save();
     // 1) Cleanly erase small static eyes to row-matched skin
     ctx.drawImage(this.eyelessStripCanvas, 74, 99);
+    this.drawSingleLiveEye(ctx, -1, m);
+    this.drawSingleLiveEye(ctx, 1, m);
+    ctx.restore();
+  }
 
-    for (const e of eyes) {
-      const sockCy = e.scy + lidDrop * 0.62 + lidLift * 0.35;
-      const sockRy = Math.max(5.0 * es, e.sry - lidDrop * 0.25 - lidLift * 0.12);
-
-      // 2) Clipped enlarged eye socket interior (warm paper-ivory sclera + big glossy chestnut iris)
-      ctx.save();
-      ctx.beginPath();
-      ctx.ellipse(e.scx, sockCy, e.srx, sockRy, 0, 0, Math.PI * 2);
-      ctx.clip();
-
-      const scleraGrad = ctx.createLinearGradient(0, sockCy - sockRy, 0, sockCy + sockRy);
-      scleraGrad.addColorStop(0.0, '#d8c5b7');
-      scleraGrad.addColorStop(0.25, '#f0e4da');
-      scleraGrad.addColorStop(1.0, '#fcf7f2');
-      ctx.fillStyle = scleraGrad;
-      ctx.fillRect(e.scx - e.srx - 2, sockCy - sockRy - 2, (e.srx + 2) * 2, (sockRy + 2) * 2);
-
-      const icx = e.ix + gazeX;
-      const icy = e.iy + gazeY;
-      const irisGrad = ctx.createLinearGradient(icx, icy - e.iry, icx, icy + e.iry);
-      irisGrad.addColorStop(0.0, '#36190c');
-      irisGrad.addColorStop(0.52, '#4c2615');
-      irisGrad.addColorStop(1.0, '#784126');
-      ctx.fillStyle = irisGrad;
-      ctx.beginPath();
-      ctx.ellipse(icx, icy, e.irx, e.iry, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Deep warm pupil core
-      ctx.fillStyle = 'rgba(34, 14, 7, 0.65)';
-      ctx.beginPath();
-      ctx.ellipse(
-        icx + gazeX * 0.15,
-        icy + gazeY * 0.15 - 0.2,
-        e.irx * 0.52,
-        e.iry * 0.52,
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fill();
-
-      // Primary bright storybook catchlight + tiny lower secondary sparkle
-      ctx.fillStyle = 'rgba(255, 252, 249, 0.97)';
-      ctx.beginPath();
-      ctx.arc(icx + e.hlDx, icy + e.hlDy, 1.95 * es, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = 'rgba(252, 244, 238, 0.80)';
-      ctx.beginPath();
-      ctx.arc(icx - e.hlDx * 0.85, icy - e.hlDy * 0.82, 0.95 * es, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Subtle warm lower eyelid rim
-      ctx.strokeStyle = 'rgba(138, 92, 74, 0.34)';
-      ctx.lineWidth = 1.0;
-      ctx.beginPath();
-      ctx.ellipse(e.scx, sockCy, e.srx, sockRy, 0, Math.PI * 0.12, Math.PI * 0.88);
-      ctx.stroke();
-
-      ctx.restore();
-
-      // 3) Crisp warm dark-brown upper eyelid arch + cute outer eyelash flick
-      const lashScale = Math.sqrt(es);
-      ctx.strokeStyle = '#4a281c';
-      ctx.lineWidth = 2.25 * lashScale;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.ellipse(e.scx, sockCy + 0.3, e.srx + 0.35, sockRy + 0.25, 0, Math.PI * 1.03, Math.PI * 1.97);
-      ctx.stroke();
-
-      ctx.lineWidth = 1.8 * lashScale;
-      ctx.beginPath();
-      if (e.side === -1) {
-        const lx = e.scx - e.srx + 0.2;
-        const ly = sockCy - 1.3 * es;
-        ctx.moveTo(lx + 0.7 * es, ly + 0.6 * es);
-        ctx.lineTo(lx - 2.6 * es, ly - 1.2 * es);
-      } else {
-        const rx = e.scx + e.srx - 0.2;
-        const ry = sockCy - 1.3 * es;
-        ctx.moveTo(rx - 0.7 * es, ry + 0.6 * es);
-        ctx.lineTo(rx + 2.6 * es, ry - 1.2 * es);
-      }
-      ctx.stroke();
-    }
-
+  private renderComposableCustomFace(
+    ctx: CanvasRenderingContext2D,
+    spec: FeiFeiCustomFaceSpec,
+    now: number,
+    idleImg: HTMLImageElement,
+  ): void {
+    if (!this.ensureOverlays(idleImg) || !this.blankFaceCanvas) return;
+    const m = this.getFeiFeiFaceMetrics();
+    ctx.save();
+    ctx.drawImage(this.blankFaceCanvas, 74, 86);
+    renderCustomFaceSpec(ctx, spec, m, now, {
+      drawLiveSingleEye: (c, side, metrics) => this.drawSingleLiveEye(c, side, metrics),
+    });
     ctx.restore();
   }
 
@@ -1894,7 +2369,16 @@ export class FeiFeiRenderer {
    */
   private renderCustomExpression(
     ctx: CanvasRenderingContext2D,
-    kind: Exclude<FeiFeiExpressionId, 't1_smile'> | 'sleep' | 'lollipop_lick',
+    kind:
+      | 't2_fluster'
+      | 't2_puff'
+      | 't3_grit'
+      | 't3_huff'
+      | 't3_dizzy'
+      | 'sleep'
+      | 'lollipop_lick'
+      | 'milk_suck'
+      | 'milk_happy',
     now: number,
     idleImg: HTMLImageElement,
   ): void {
@@ -1964,20 +2448,21 @@ export class FeiFeiRenderer {
       }
     };
 
-    const drawHappyArcEyes = (downward = false, lashes = true) => {
+    const drawHappyArcEyes = (downward = false, lashes = true, yShift = 0) => {
       const rw = 9.4 * es;
       const rh = 5.4 * es;
+      const y0 = ey + yShift;
       ctx.strokeStyle = ink;
       ctx.lineWidth = 2.45 * Math.sqrt(es);
       for (const side of [-1, 1] as const) {
         const cx = side === -1 ? lx : rx;
         ctx.beginPath();
         if (downward) {
-          ctx.moveTo(cx - rw, ey - 1.2);
-          ctx.quadraticCurveTo(cx, ey + rh * 1.15, cx + rw, ey - 1.2);
+          ctx.moveTo(cx - rw, y0 - 1.2);
+          ctx.quadraticCurveTo(cx, y0 + rh * 1.15, cx + rw, y0 - 1.2);
         } else {
-          ctx.moveTo(cx - rw, ey + 2.2);
-          ctx.quadraticCurveTo(cx, ey - rh * 1.25, cx + rw, ey + 2.2);
+          ctx.moveTo(cx - rw, y0 + 2.2);
+          ctx.quadraticCurveTo(cx, y0 - rh * 1.25, cx + rw, y0 + 2.2);
         }
         ctx.stroke();
 
@@ -1985,7 +2470,7 @@ export class FeiFeiRenderer {
           ctx.lineWidth = 1.75 * Math.sqrt(es);
           ctx.beginPath();
           const ox = cx + side * rw;
-          const oy = downward ? ey - 1.0 : ey + 1.4;
+          const oy = downward ? y0 - 1.0 : y0 + 1.4;
           ctx.moveTo(ox - side * 0.5, oy);
           ctx.lineTo(ox + side * 3.0 * es, oy - (downward ? 0.4 : 2.4) * es);
           ctx.stroke();
@@ -1994,41 +2479,7 @@ export class FeiFeiRenderer {
       }
     };
 
-    if (kind === 't1_pout') {
-      // ( ˘ ³˘ ) 嘟嘴哼歌小得意
-      const hum = Math.sin(now * 0.009) * 0.7;
-      drawSoftBrow(-1, -1.0 + hum * 0.4, 0.8, -3.5);
-      drawSoftBrow(1, -1.6 - hum * 0.4, 0.8, -3.5);
-      drawHappyArcEyes(true, true);
-
-      // Cute side-pout "3" mouth with soft rosy gloss
-      ctx.fillStyle = 'rgba(244, 152, 148, 0.34)';
-      ctx.beginPath();
-      ctx.ellipse(mx + 0.5, my + 0.4, 6.2, 4.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 2.05;
-      ctx.beginPath();
-      ctx.moveTo(mx - 2.6, my - 3.0 + hum * 0.3);
-      ctx.bezierCurveTo(mx + 3.6, my - 3.6, mx + 3.6, my - 0.1, mx - 0.8, my + 0.2);
-      ctx.bezierCurveTo(mx + 4.0, my + 0.5, mx + 3.8, my + 4.2, mx - 2.4, my + 3.4 + hum * 0.3);
-      ctx.stroke();
-    } else if (kind === 't1_cat') {
-      // ( ˶ˆ ꒳ ˆ˵ ) 弯眼猫嘴浅笑
-      drawSoftBrow(-1, -0.8, 0.5, -3.2);
-      drawSoftBrow(1, -0.8, 0.5, -3.2);
-      drawHappyArcEyes(false, true);
-
-      // Soft cat-smile "ω" mouth
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 2.05;
-      ctx.beginPath();
-      ctx.moveTo(mx - 7.4, my - 1.2);
-      ctx.quadraticCurveTo(mx - 3.8, my + 3.6, mx, my - 0.5);
-      ctx.quadraticCurveTo(mx + 3.8, my + 3.6, mx + 7.4, my - 1.2);
-      ctx.stroke();
-    } else if (kind === 't2_fluster') {
+    if (kind === 't2_fluster') {
       // ( > ﹏ < ) 手忙脚乱挤眼波浪嘴 + 漫画汗滴
       const jitter = Math.sin(now * 0.036) * 0.55;
       drawSoftBrow(-1, 0.8, -2.5, -1.8);
@@ -2069,24 +2520,6 @@ export class FeiFeiRenderer {
       ctx.arc(155.8, dropY + 2.5, 1.15, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-    } else if (kind === 't2_cheer') {
-      // ( > ᴗ < ) 元气挤眼笑
-      drawSoftBrow(-1, -1.6, 1.2, -3.6);
-      drawSoftBrow(1, -1.6, 1.2, -3.6);
-      drawChevronEyes(Math.sin(now * 0.012) * 0.2, false, -0.4);
-
-      // Bright cheerful smile with warm pink inner lip hint
-      ctx.fillStyle = '#f29e96';
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 2.05;
-      ctx.beginPath();
-      ctx.moveTo(mx - 7.8, my - 1.6);
-      ctx.quadraticCurveTo(mx, my + 0.2, mx + 7.8, my - 1.6);
-      ctx.quadraticCurveTo(mx + 6.2, my + 5.8, mx, my + 6.2);
-      ctx.quadraticCurveTo(mx - 6.2, my + 5.8, mx - 7.8, my - 1.6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
     } else if (kind === 't2_puff') {
       // ( > ₃ < ) 挤眼鼓腮憋气
       drawSoftBrow(-1, 1.8, 1.8, -1.4);
@@ -2285,87 +2718,6 @@ export class FeiFeiRenderer {
         ctx.stroke();
         ctx.restore();
       }
-    } else if (kind === 't3_daze') {
-      // ( ꒪ ⌓ ꒪ ) 呆萌宕机 / 灵魂出窍
-      // Soft indigo-slate forehead gloom wash strictly inside clean forehead skin
-      ctx.save();
-      const gloomGrad = ctx.createLinearGradient(0, 88, 0, 114);
-      gloomGrad.addColorStop(0, 'rgba(110, 122, 170, 0.28)');
-      gloomGrad.addColorStop(1, 'rgba(110, 122, 170, 0)');
-      ctx.fillStyle = gloomGrad;
-      ctx.beginPath();
-      ctx.ellipse(mx, 99, 36, 13.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(84, 92, 134, 0.38)';
-      ctx.lineWidth = 1.2;
-      for (const gx of [89, 95, 101, 139, 145, 151]) {
-        ctx.beginPath();
-        ctx.moveTo(gx, 89);
-        ctx.lineTo(gx, 98 + (gx % 3) * 1.6);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      drawSoftBrow(-1, 1.5, -1.0, -0.4);
-      drawSoftBrow(1, 1.5, -1.0, -0.4);
-
-      // Blank unfocused wide white eyes with tiny trembling pupils
-      const tremX = Math.sin(now * 0.055) * 0.55;
-      const tremY = Math.cos(now * 0.047) * 0.45;
-      for (const side of [-1, 1] as const) {
-        const cx = side === -1 ? lx : rx;
-        ctx.fillStyle = '#fcf8f4';
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 2.0 * Math.sqrt(es);
-        ctx.beginPath();
-        ctx.ellipse(cx, ey, 8.8 * es, 8.4 * es, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Tiny pinprick pupil
-        ctx.fillStyle = ink;
-        ctx.beginPath();
-        ctx.arc(cx + tremX, ey + 0.5 + tremY, 2.05 * es, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Blank open "⌓" mouth
-      ctx.fillStyle = '#e59a94';
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 1.95;
-      ctx.beginPath();
-      ctx.moveTo(mx - 6.8, my + 2.6);
-      ctx.quadraticCurveTo(mx, my - 4.2, mx + 6.8, my + 2.6);
-      ctx.quadraticCurveTo(mx, my + 4.4, mx - 6.8, my + 2.6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Cute semi-transparent floating soul escaping upward on the right!
-      const soulU = (now * 0.00042) % 1;
-      const soulX = 158 + Math.sin(soulU * Math.PI * 2.5) * 4.5 + soulU * 10;
-      const soulY = 122 - soulU * 46;
-      const soulAlpha = Math.min(1, soulU * 4.5) * Math.min(1, (1 - soulU) * 3.0) * 0.86;
-      ctx.save();
-      ctx.globalAlpha = soulAlpha;
-      ctx.translate(soulX, soulY);
-      ctx.fillStyle = 'rgba(240, 248, 255, 0.92)';
-      ctx.strokeStyle = 'rgba(116, 146, 178, 0.78)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(0, -3, 6.4, Math.PI, 0);
-      ctx.bezierCurveTo(6.4, 4, 2.2, 7.5, 0, 10.5);
-      ctx.bezierCurveTo(-2.2, 7.5, -6.4, 4, -6.4, -3);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#5c7290';
-      ctx.beginPath();
-      ctx.arc(-2.1, -3.4, 0.95, 0, Math.PI * 2);
-      ctx.arc(2.1, -3.4, 0.95, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
     } else if (kind === 'sleep') {
       // 💤 打瞌睡：困倦柔闭眼 + 呼吸小鼻涕泡
       drawSoftBrow(-1, 1.4, -1.8, -1.4);
@@ -2425,6 +2777,116 @@ export class FeiFeiRenderer {
       ctx.ellipse(mx + 2.2, my + 0.4, 4.0, 3.2, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+    } else if (kind === 'milk_suck') {
+      // 🍼 开心喝奶嘬嘬嘬：幸福弯月牙笑眼 + 随嘬奶节奏鼓动的小脸颊 + 嘟嘟嘬奶嘴 + 漫画动感小弧线
+      const sp = this.getMilkCycle(now).suckPulse;
+      drawSoftBrow(-1, -1.2 - sp * 0.9, 0.7, -3.5);
+      drawSoftBrow(1, -1.2 - sp * 0.9, 0.7, -3.5);
+      drawHappyArcEyes(false, true, -sp * 1.1);
+
+      // Rhythmic rosy sucking cheeks on both sides
+      for (const side of [-1, 1] as const) {
+        const cx = side === -1 ? 86.0 : 153.0;
+        const cy = 129.4;
+        const rxC = 8.4 + sp * 1.3;
+        const ryC = 6.3 + sp * 0.9;
+        ctx.fillStyle = `rgba(246, 134, 132, ${(0.24 + sp * 0.20).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rxC, ryC, side * 0.12, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Soft cheek-suck dimple line appearing on each "嘬" beat
+        if (sp > 0.22) {
+          const dAlpha = Math.min(1, (sp - 0.22) / 0.55) * 0.48;
+          ctx.strokeStyle = `rgba(138, 78, 66, ${dAlpha.toFixed(3)})`;
+          ctx.lineWidth = 1.35;
+          ctx.beginPath();
+          if (side === -1) {
+            ctx.arc(cx - 1.5, cy + 0.5, 5.8, Math.PI * 0.70, Math.PI * 1.32);
+          } else {
+            ctx.arc(cx + 1.5, cy + 0.5, 5.8, -Math.PI * 0.32, Math.PI * 0.30);
+          }
+          ctx.stroke();
+        }
+      }
+
+      // Cute pursed sucking mouth centered right around the bottle nipple
+      ctx.fillStyle = '#f29a94';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1.95;
+      ctx.beginPath();
+      ctx.ellipse(mx, my + 0.4, 4.5 - sp * 1.1, 3.3 + sp * 0.75, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tiny lively comic "嘬!" suction flicks beside cheeks at peak suck pulse
+      if (sp > 0.35) {
+        const fxA = Math.min(1, (sp - 0.35) / 0.50) * 0.85;
+        ctx.save();
+        ctx.globalAlpha = fxA;
+        ctx.strokeStyle = '#ff8aa8';
+        ctx.lineWidth = 1.65;
+        for (const side of [-1, 1] as const) {
+          const fx = mx + side * (50 + sp * 2.5);
+          const fy = 129.0;
+          ctx.beginPath();
+          ctx.moveTo(fx, fy - 4.2);
+          ctx.quadraticCurveTo(fx + side * 3.0, fy - 2.6, fx + side * 4.4, fy - 5.4);
+          ctx.moveTo(fx + side * 0.8, fy + 2.8);
+          ctx.quadraticCurveTo(fx + side * 3.6, fy + 3.4, fx + side * 5.2, fy + 1.4);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    } else if (kind === 'milk_happy') {
+      // 🍼 喝完满足一笑：弯眼大笑 + 超萌奶胡子！
+      drawSoftBrow(-1, -1.7, 1.0, -3.7);
+      drawSoftBrow(1, -1.7, 1.0, -3.7);
+      drawHappyArcEyes(false, true, -0.4);
+
+      // Joyful open beaming smile
+      const traceSmileMouth = () => {
+        ctx.beginPath();
+        ctx.moveTo(mx - 8.2, my - 1.4);
+        ctx.quadraticCurveTo(mx, my + 0.4, mx + 8.2, my - 1.4);
+        ctx.quadraticCurveTo(mx + 6.8, my + 6.8, mx, my + 7.2);
+        ctx.quadraticCurveTo(mx - 6.8, my + 6.8, mx - 8.2, my - 1.4);
+        ctx.closePath();
+      };
+      ctx.fillStyle = '#f2968e';
+      traceSmileMouth();
+      ctx.fill();
+
+      // Warm rosy inner tongue highlight clipped neatly inside mouth
+      ctx.save();
+      traceSmileMouth();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 206, 200, 0.82)';
+      ctx.beginPath();
+      ctx.ellipse(mx, my + 4.8, 5.2, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 2.0;
+      traceSmileMouth();
+      ctx.stroke();
+
+      // Adorable tiny creamy-white milk mustache right above upper lip!
+      ctx.save();
+      ctx.fillStyle = '#fffef9';
+      ctx.strokeStyle = 'rgba(138, 102, 86, 0.42)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(mx - 8.2, my - 2.0);
+      ctx.quadraticCurveTo(mx - 4.4, my - 5.8, mx, my - 3.6);
+      ctx.quadraticCurveTo(mx + 4.4, my - 5.8, mx + 8.2, my - 2.0);
+      ctx.quadraticCurveTo(mx + 4.2, my - 0.6, mx, my - 1.5);
+      ctx.quadraticCurveTo(mx - 4.2, my - 0.6, mx - 8.2, my - 2.0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.restore();
@@ -2440,7 +2902,7 @@ export class FeiFeiRenderer {
     const g = this.computeGeom(now, layout);
     const peekP = Math.max(0, Math.min(1, peekAmount));
     const ov = !layout.privacyMode ? this.poseOverride : 'auto';
-    const hasExprOverride = !layout.privacyMode && this.expressionOverride !== 'auto';
+    const hasExprOverride = !layout.privacyMode && (this.expressionOverride !== 'auto' || this.faceStudio.active);
     const hasIdleOverride = !layout.privacyMode && this.idleActivityOverride !== 'auto';
     const isHappy =
       !layout.privacyMode &&
@@ -2465,6 +2927,7 @@ export class FeiFeiRenderer {
           (layout.mouseLeft || layout.mouseRight || now - layout.mouseActiveAt < 620)));
     const activeIdleAct = this.getEffectiveIdleActivity(layout, isHappy, isTyping, mouseMode);
     const activeTypingExpr = this.getActiveTypingExpr(layout, isHappy);
+    const activeCustomFace = this.getActiveCustomFace(layout, isHappy, activeIdleAct);
     const isBlinking = now < this.blinkUntil;
     const planeInFront =
       this.plane.phase > 0.12 ||
@@ -2491,19 +2954,38 @@ export class FeiFeiRenderer {
     }
 
     let exprKey: 'idle' | 'blink' | 'shy' | 'happy' = 'idle';
-    let customExpr: Exclude<FeiFeiExpressionId, 't1_smile'> | 'sleep' | 'lollipop_lick' | null = null;
+    let customExpr:
+      | 't2_fluster'
+      | 't2_puff'
+      | 't3_grit'
+      | 't3_huff'
+      | 't3_dizzy'
+      | 'sleep'
+      | 'lollipop_lick'
+      | 'milk_suck'
+      | 'milk_happy'
+      | null = null;
+    let composableFace: FeiFeiCustomFaceSpec | null = null;
 
     if (layout.privacyMode) {
       exprKey = 'blink';
     } else if (isHappy) {
       exprKey = 'happy';
+    } else if (this.faceStudio.active) {
+      exprKey = 'idle';
+      composableFace = this.faceStudio.current;
     } else if (activeTypingExpr) {
-      if (activeTypingExpr === 't1_smile') {
-        exprKey = 'shy';
+      const recipe = BUILTIN_TYPING_FACE_RECIPES[activeTypingExpr];
+      if (recipe) {
+        exprKey = 'idle';
+        composableFace = recipe;
       } else {
         exprKey = 'idle';
-        customExpr = activeTypingExpr;
+        customExpr = activeTypingExpr as 't2_fluster' | 't2_puff' | 't3_grit' | 't3_huff' | 't3_dizzy';
       }
+    } else if (this.expressionOverride === 'auto' && this.moodTier > 0 && this.activeTierCustomFace) {
+      exprKey = 'idle';
+      composableFace = this.activeTierCustomFace.face;
     } else if (activeIdleAct === 'sleep' && this.idleActivityBlend > 0.25) {
       exprKey = 'idle';
       customExpr = 'sleep';
@@ -2513,6 +2995,18 @@ export class FeiFeiRenderer {
     } else if (activeIdleAct === 'lollipop' && this.idleActivityBlend > 0.35 && this.getLollipopCycle(now).licking) {
       exprKey = 'idle';
       customExpr = 'lollipop_lick';
+    } else if (activeIdleAct === 'milk' && this.idleActivityBlend > 0.35) {
+      const mc = this.getMilkCycle(now);
+      if (mc.sucking) {
+        exprKey = 'idle';
+        customExpr = 'milk_suck';
+      } else if (mc.savoring) {
+        exprKey = 'idle';
+        customExpr = 'milk_happy';
+      }
+    } else if (activeCustomFace) {
+      exprKey = 'idle';
+      composableFace = activeCustomFace;
     } else if (isBlinking) {
       exprKey = 'blink';
     }
@@ -2532,7 +3026,13 @@ export class FeiFeiRenderer {
       ctx.scale(1 + this.bodyBob * 0.020, 1 - this.bodyBob * 0.016);
       ctx.drawImage(img, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
 
-      if (customExpr) {
+      if (composableFace) {
+        ctx.save();
+        ctx.translate(-g.drawW * 0.5, -g.drawH + g.pivotOff);
+        ctx.scale(g.drawW / SPRITE_W, g.drawH / SPRITE_H);
+        this.renderComposableCustomFace(ctx, composableFace, now, sprites.idle);
+        ctx.restore();
+      } else if (customExpr) {
         ctx.save();
         ctx.translate(-g.drawW * 0.5, -g.drawH + g.pivotOff);
         ctx.scale(g.drawW / SPRITE_W, g.drawH / SPRITE_H);
@@ -2597,7 +3097,7 @@ export class FeiFeiRenderer {
     const mouthW = g.spritePointToWorld(0.50, 0.436);
 
     const ov = !layout.privacyMode ? this.poseOverride : 'auto';
-    const hasExprOverride = !layout.privacyMode && this.expressionOverride !== 'auto';
+    const hasExprOverride = !layout.privacyMode && (this.expressionOverride !== 'auto' || this.faceStudio.active);
     const hasIdleOverride = !layout.privacyMode && this.idleActivityOverride !== 'auto';
     const isHappy =
       !layout.privacyMode &&
@@ -2626,6 +3126,11 @@ export class FeiFeiRenderer {
     const drawCycle = activeIdleAct === 'draw' || this.visualIdleActivity === 'draw' ? this.getDrawCycle(now) : null;
     const lollipopCycle =
       activeIdleAct === 'lollipop' || this.visualIdleActivity === 'lollipop' ? this.getLollipopCycle(now) : null;
+    const milkCycle =
+      activeIdleAct === 'milk' || this.visualIdleActivity === 'milk' ? this.getMilkCycle(now) : null;
+    const milkPose = milkCycle
+      ? this.computeMilkBottlePose(now, g, mouthW, milkCycle, this.idleActivityBlend)
+      : null;
 
     // 1) Soft sky-blue & sakura-pink breeze rings on key boops
     for (const rg of this.rings) {
@@ -2724,6 +3229,12 @@ export class FeiFeiRenderer {
       lTargetY = shL.y + idleDy - Math.abs(happySway) * 0.5;
       rTargetX = mouthW.x + 39 - lick * 20 + lickWiggle;
       rTargetY = mouthW.y + 47 - lick * 14 + Math.abs(lickWiggle) * 0.4;
+    } else if (activeIdleAct === 'milk' && milkPose) {
+      // Both chubby chibi hands hug the left & right sides of the warm milk bottle!
+      lTargetX = milkPose.gripLX;
+      lTargetY = milkPose.gripLY;
+      rTargetX = milkPose.gripRX;
+      rTargetY = milkPose.gripRY;
     } else if (activeIdleAct === 'sleep') {
       const relax = Math.sin(now * 0.0019) * 1.8;
       lTargetX = shL.x + 10;
@@ -2774,7 +3285,13 @@ export class FeiFeiRenderer {
       }
     }
 
-    const hLerp = 1 - Math.exp(-(activeIdleAct === 'draw' && drawCycle?.phase === 'sketch' ? 28 : activeIdleAct !== 'none' ? 21 : 28) * dt);
+    const hLerp = 1 - Math.exp(-(
+      (activeIdleAct === 'draw' && drawCycle?.phase === 'sketch') || activeIdleAct === 'milk'
+        ? 28
+        : activeIdleAct !== 'none'
+          ? 21
+          : 28
+    ) * dt);
     this.leftHand.x += (lTargetX - this.leftHand.x) * hLerp;
     this.leftHand.y += (lTargetY - this.leftHand.y) * hLerp;
     this.rightHand.x += (rTargetX - this.rightHand.x) * hLerp;
@@ -2789,15 +3306,17 @@ export class FeiFeiRenderer {
         ? maxMouseReach
         : isHappy
           ? Math.max(this.tuning.typingMaxReach, this.tuning.happyArmLen + 8)
-          : leftTyping
-            ? this.tuning.typingMaxReach
-            : Math.max(this.tuning.typingMaxReach, this.tuning.idleArmLen + 4);
+          : activeIdleAct === 'milk'
+            ? 80
+            : leftTyping
+              ? this.tuning.typingMaxReach
+              : Math.max(this.tuning.typingMaxReach, this.tuning.idleArmLen + 4);
     const maxReachR = layout.privacyMode
       ? 82
       : isHappy
         ? Math.max(this.tuning.typingMaxReach, this.tuning.happyArmLen + 8)
-        : activeIdleAct === 'lollipop' || activeIdleAct === 'draw'
-          ? 78
+        : activeIdleAct === 'lollipop' || activeIdleAct === 'draw' || activeIdleAct === 'milk'
+          ? 80
           : rightTyping
             ? mouseMode
               ? Math.max(103, this.tuning.typingMaxReach)
@@ -2845,7 +3364,7 @@ export class FeiFeiRenderer {
         maxReachL,
       );
     } else {
-      // Revealing front of portrait board (or normal / lollipop / sleep)
+      // Revealing front of portrait board (or normal / lollipop / milk / sleep)
       if (this.visualIdleActivity === 'draw' && drawCycle && this.idleActivityBlend > 0.02 && !layout.privacyMode) {
         this.drawPortraitBoard(
           ctx,
@@ -2855,6 +3374,11 @@ export class FeiFeiRenderer {
           drawCycle,
           this.idleActivityBlend,
         );
+      }
+
+      // Baby milk bottle sits right in front of FeiFei's chest/mouth so BOTH chibi hands hug its left & right walls!
+      if (this.visualIdleActivity === 'milk' && milkCycle && milkPose && this.idleActivityBlend > 0.02 && !layout.privacyMode) {
+        this.drawMilkBottle(ctx, milkPose, milkCycle, now, this.idleActivityBlend);
       }
 
       drawnL = this.drawChubbyPinkArm(
@@ -3469,6 +3993,299 @@ export class FeiFeiRenderer {
     ctx.beginPath();
     ctx.arc(0, cy, candyR * 0.66, Math.PI * 1.12, Math.PI * 1.48);
     ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
+   * Computes world-space milk bottle anchor, tilt angle, and left/right barrel grip coordinates
+   * so nipple stays nestled snugly at FeiFei's mouth while both chubby hands hug the bottle walls.
+   */
+  private computeMilkBottlePose(
+    now: number,
+    g: { drawW: number },
+    mouthW: { x: number; y: number },
+    cycle: ReturnType<FeiFeiRenderer['getMilkCycle']>,
+    blend: number,
+  ): {
+    tipX: number;
+    tipY: number;
+    angle: number;
+    scale: number;
+    gripLX: number;
+    gripLY: number;
+    gripRX: number;
+    gripRY: number;
+  } {
+    const bs = g.drawW / SPRITE_W;
+    const lift = cycle.liftAmt;
+    const dropY = (1 - blend) * 18 * bs;
+    const lowerY = (1 - lift) * 17 * bs;
+    const suckLift = -cycle.suckPulse * 1.5 * bs;
+    const beatDir = cycle.suckBeatIdx >= 0 ? (cycle.suckBeatIdx % 2 === 0 ? 1 : -1) : 0;
+    const sway = Math.sin(now * 0.0044);
+
+    // Keep nipple tip locked tightly onto FeiFei's lips during active sucking; sway gently when lowered
+    const tipX = mouthW.x + sway * 1.6 * bs * (1 - lift * 0.85);
+    const tipY = mouthW.y + 1.2 * bs + lowerY + suckLift + dropY;
+    const happyRock = sway * 0.075 + beatDir * cycle.suckPulse * 0.055;
+    const angle = this.bodyTilt * 0.95 + happyRock * (0.55 + 0.45 * lift) + (1 - lift) * -0.14;
+
+    const sc = bs * (0.74 + 0.26 * blend);
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const gripOffX = (16.0 + (this.tuning.handScale - 1) * 3.0) * sc;
+    const gripOffY = 47.0 * sc;
+
+    return {
+      tipX,
+      tipY,
+      angle,
+      scale: sc,
+      gripLX: tipX + -gripOffX * c - gripOffY * s,
+      gripLY: tipY + -gripOffX * s + gripOffY * c,
+      gripRX: tipX + gripOffX * c - gripOffY * s,
+      gripRY: tipY + gripOffX * s + gripOffY * c,
+    };
+  }
+
+  /**
+   * Hand-drawn storybook baby milk bottle:
+   * warm honey-cream silicone nipple, pastel sky-blue twist collar, translucent glass barrel
+   * with ml measurement ticks, cute sakura heart print, sloshing creamy milk & rising suction bubbles!
+   */
+  private drawMilkBottle(
+    ctx: CanvasRenderingContext2D,
+    pose: ReturnType<FeiFeiRenderer['computeMilkBottlePose']>,
+    cycle: ReturnType<FeiFeiRenderer['getMilkCycle']>,
+    now: number,
+    blend: number,
+  ): void {
+    const sp = cycle.suckPulse;
+    const sqX = 1 - sp * 0.032;
+    const sqY = 1 + sp * 0.022;
+
+    const traceBottleBody = () => {
+      ctx.beginPath();
+      ctx.moveTo(-11.2, 20.0);
+      ctx.bezierCurveTo(-15.2, 22.0, -16.8, 26.2, -16.8, 31.0);
+      ctx.lineTo(-16.8, 55.0);
+      ctx.quadraticCurveTo(-16.8, 65.5, -6.5, 65.5);
+      ctx.lineTo(6.5, 65.5);
+      ctx.quadraticCurveTo(16.8, 65.5, 16.8, 55.0);
+      ctx.lineTo(16.8, 31.0);
+      ctx.bezierCurveTo(16.8, 26.2, 15.2, 22.0, 11.2, 20.0);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    ctx.globalAlpha = blend;
+    ctx.translate(pose.tipX, pose.tipY);
+    ctx.rotate(pose.angle);
+    ctx.scale(pose.scale * sqX, pose.scale * sqY);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // 1) Soft cast shadow onto FeiFei's pink pinafore dress
+    ctx.fillStyle = 'rgba(109, 71, 61, 0.14)';
+    ctx.beginPath();
+    ctx.ellipse(1.5, 45.5, 17.5, 22.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2) Warm translucent honey-cream silicone nipple (nestled into lips when sucking!)
+    const teatGrad = ctx.createLinearGradient(-7, 0, 7, 13);
+    teatGrad.addColorStop(0, '#fff7e6');
+    teatGrad.addColorStop(0.55, '#f8d6a0');
+    teatGrad.addColorStop(1, '#e8b36d');
+    ctx.fillStyle = teatGrad;
+    ctx.strokeStyle = '#6d473d';
+    ctx.lineWidth = 1.85;
+    ctx.beginPath();
+    ctx.moveTo(-8.4, 13.8);
+    ctx.bezierCurveTo(-7.8, 9.6, -4.4, 8.6, -3.5, 5.8);
+    ctx.bezierCurveTo(-4.8, 4.4, -4.6, -0.6, 0, -0.8);
+    ctx.bezierCurveTo(4.6, -0.6, 4.8, 4.4, 3.5, 5.8);
+    ctx.bezierCurveTo(4.4, 8.6, 7.8, 9.6, 8.4, 13.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Delicate white highlight on silicone teat
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.moveTo(-2.1, 1.8);
+    ctx.quadraticCurveTo(-2.6, 4.4, -1.5, 6.2);
+    ctx.stroke();
+
+    // 3) Translucent baby-blue-tinted glass barrel backdrop
+    const glassGrad = ctx.createLinearGradient(-17, 22, 17, 65);
+    glassGrad.addColorStop(0, 'rgba(238, 249, 255, 0.80)');
+    glassGrad.addColorStop(0.5, 'rgba(222, 241, 255, 0.66)');
+    glassGrad.addColorStop(1, 'rgba(206, 232, 252, 0.72)');
+    ctx.fillStyle = glassGrad;
+    traceBottleBody();
+    ctx.fill();
+
+    // 4) Clipped sloshing creamy milk + frothy surface + rising suction bubbles!
+    ctx.save();
+    traceBottleBody();
+    ctx.clip();
+
+    // Milk gently dips during the 4 sucks and foams back up subtly on savor/lift
+    const drainOff =
+      cycle.phase === 'suck'
+        ? cycle.suckProgress * 5.2
+        : cycle.phase === 'lower'
+          ? 5.2 * (1 - (1 - cycle.liftAmt) * 0.45)
+          : cycle.phase === 'savor'
+            ? 2.8 * (1 - (cycle.cycleU - 0.80) / 0.20)
+            : 0;
+    const milkBaseY = 31.8 + drainOff - sp * 1.1;
+    const sloshSlope = -pose.angle * 10.5;
+    const waveAmp = 1.2 + sp * 1.8;
+    const wavePhase = now * 0.011;
+
+    const milkGrad = ctx.createLinearGradient(0, milkBaseY - 4, 0, 66);
+    milkGrad.addColorStop(0, '#fffef9');
+    milkGrad.addColorStop(0.45, '#fdf7ea');
+    milkGrad.addColorStop(1, '#f4e6cc');
+    ctx.fillStyle = milkGrad;
+    ctx.beginPath();
+    ctx.moveTo(-20, 68);
+    ctx.lineTo(-20, milkBaseY - sloshSlope);
+    ctx.bezierCurveTo(
+      -9,
+      milkBaseY - sloshSlope * 0.45 + Math.sin(wavePhase) * waveAmp,
+      9,
+      milkBaseY + sloshSlope * 0.45 - Math.sin(wavePhase + 0.9) * waveAmp,
+      20,
+      milkBaseY + sloshSlope,
+    );
+    ctx.lineTo(20, 68);
+    ctx.closePath();
+    ctx.fill();
+
+    // Frothy white milk meniscus highlight ribbon along surface
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-18, milkBaseY - sloshSlope + 0.6);
+    ctx.bezierCurveTo(
+      -9,
+      milkBaseY - sloshSlope * 0.45 + Math.sin(wavePhase) * waveAmp + 0.6,
+      9,
+      milkBaseY + sloshSlope * 0.45 - Math.sin(wavePhase + 0.9) * waveAmp + 0.6,
+      18,
+      milkBaseY + sloshSlope + 0.6,
+    );
+    ctx.stroke();
+
+    // Animated rising suction bubbles inside the milk (extra lively during "嘬嘬嘬"!)
+    const bubbleSpeed = cycle.sucking ? 0.00145 : 0.00055;
+    const bubbles: ReadonlyArray<{ x: number; phase: number; r: number }> = [
+      { x: -5.5, phase: 0.0, r: 2.2 },
+      { x: 4.8, phase: 0.27, r: 1.75 },
+      { x: -1.0, phase: 0.54, r: 2.5 },
+      { x: 6.2, phase: 0.78, r: 1.55 },
+    ];
+    for (const b of bubbles) {
+      const bu = (now * bubbleSpeed + b.phase) % 1;
+      const by = 62.5 - bu * (62.5 - (milkBaseY + 2.5));
+      const bx = b.x + Math.sin(bu * Math.PI * 3 + b.phase * 10) * 1.6;
+      const bAlpha =
+        Math.min(1, bu * 4.5) *
+        Math.min(1, (1 - bu) * 3.5) *
+        (cycle.sucking ? 0.85 : 0.42);
+      ctx.fillStyle = `rgba(255, 255, 255, ${bAlpha.toFixed(3)})`;
+      ctx.strokeStyle = `rgba(196, 174, 152, ${(bAlpha * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.arc(bx, by, b.r * (0.75 + 0.35 * sp), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 5) Crisp warm-brown ink bottle outline
+    ctx.strokeStyle = '#6d473d';
+    ctx.lineWidth = 2.15;
+    traceBottleBody();
+    ctx.stroke();
+
+    // 6) Classic baby-bottle ml measurement tick marks on upper-left glass
+    ctx.strokeStyle = 'rgba(116, 156, 186, 0.78)';
+    ctx.lineWidth = 1.25;
+    const ticks: ReadonlyArray<{ y: number; len: number }> = [
+      { y: 27.5, len: 5.0 },
+      { y: 31.8, len: 3.2 },
+      { y: 36.1, len: 5.0 },
+      { y: 40.4, len: 3.2 },
+    ];
+    ctx.beginPath();
+    for (const tk of ticks) {
+      ctx.moveTo(-13.4, tk.y);
+      ctx.lineTo(-13.4 + tk.len, tk.y);
+    }
+    ctx.stroke();
+
+    // 7) Cute sakura-pink heart print right in the clear center window between both hands
+    ctx.save();
+    ctx.translate(0.5, 48.0);
+    ctx.fillStyle = '#ff9ebb';
+    ctx.strokeStyle = '#6d473d';
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.moveTo(0, 4.4);
+    ctx.bezierCurveTo(-5.8, 0.6, -6.2, -4.6, -2.8, -5.0);
+    ctx.bezierCurveTo(-1.0, -5.2, 0, -3.5, 0, -2.5);
+    ctx.bezierCurveTo(0, -3.5, 1.0, -5.2, 2.8, -5.0);
+    ctx.bezierCurveTo(6.2, -4.6, 5.8, 0.6, 0, 4.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.beginPath();
+    ctx.arc(-2.0, -2.4, 0.95, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 8) Glossy glass highlight curve on right side
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.84)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(11.6, 26.5);
+    ctx.quadraticCurveTo(13.2, 33.0, 13.0, 39.5);
+    ctx.stroke();
+
+    // 9) Pastel sky-blue screw cap collar with cute vertical grip ribs
+    const collarGrad = ctx.createLinearGradient(-13.5, 12.5, 13.5, 21.5);
+    collarGrad.addColorStop(0, '#c6e8ff');
+    collarGrad.addColorStop(0.52, '#92ceff');
+    collarGrad.addColorStop(1, '#6eb7f5');
+    ctx.fillStyle = collarGrad;
+    ctx.strokeStyle = '#6d473d';
+    ctx.lineWidth = 1.95;
+    ctx.beginPath();
+    ctx.roundRect(-13.5, 12.6, 27.0, 8.8, 4.0);
+    ctx.fill();
+    ctx.stroke();
+
+    // Collar vertical grip ribs
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (const rx of [-8.0, -4.0, 0, 4.0, 8.0]) {
+      ctx.moveTo(rx, 14.5);
+      ctx.lineTo(rx, 19.5);
+    }
+    ctx.stroke();
+
+    // Gloss dot on upper-left collar
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.beginPath();
+    ctx.ellipse(-7.5, 14.8, 2.8, 1.15, -0.1, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }

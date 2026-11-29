@@ -1,3 +1,42 @@
+/* Keep live FeiFei canvas pinned in view while scrolling tuner / Face Studio */
+.playground-card.feifei-sticky-stage {
+  overflow: clip;
+}
+
+.playground-card.feifei-sticky-stage .canvas-viewport {
+  position: sticky;
+  top: 50px;
+  z-index: 25;
+  border-bottom: 1px solid rgba(255, 158, 187, 0.28);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.56);
+}
+
+.playground-card.feifei-sticky-stage.feifei-studio-open .canvas-viewport {
+  height: clamp(248px, 34vh, 332px);
+}
+
+.feifei-studio-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.feifei-studio-tabs .seg-btn {
+  padding: 2.5px 7.5px;
+  font-size: 10.5px;
+}
+
+.feifei-studio-tabs .seg-btn.active {
+  background: rgba(255, 158, 187, 0.26);
+  color: #fff0f5;
+}
+
+.feifei-studio-section.tab-hidden,
+.feifei-part-row.tab-hidden {
+  display: none;
+}
+
 /* FeiFei Live Dynamic Rigging & Appearance Tuner (modular standalone stylesheet) */
 .feifei-tuner {
   border: 1px solid rgba(255, 158, 187, 0.36);
@@ -271,4 +310,290 @@
 
 .feifei-ctrl-num:focus {
   border-color: rgba(255, 158, 187, 0.72);
+}
+
+/* Modular Face Sculptor Studio ("🎨 捏表情") */
+.feifei-face-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: rgba(10, 11, 16, 0.56);
+  border: 1px solid rgba(255, 158, 187, 0.30);
+}
+
+.feifei-face-studio.hidden {
+  display: none;
+}
+
+.feifei-studio-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.feifei-studio-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.feifei-studio-title {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #ffd0e0;
+}
+
+.feifei-studio-recipe {
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, sans-serif;
+  font-size: 11px;
+  color: #fff3f7;
+  background: rgba(255, 158, 187, 0.22);
+  border: 1px solid rgba(255, 158, 187, 0.48);
+  border-radius: 999px;
+  padding: 1.5px 8px;
+}
+
+.feifei-studio-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.feifei-face-name-input {
+  width: 82px;
+  height: 23px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.42);
+  color: var(--text-primary);
+  font-size: 11px;
+  outline: none;
+}
+
+.feifei-face-name-input:focus {
+  border-color: rgba(255, 158, 187, 0.72);
+}
+
+.feifei-studio-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.feifei-studio-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.feifei-studio-sec-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 214, 227, 0.88);
+}
+
+.feifei-cat-seg .seg-btn {
+  padding: 2px 7px;
+  font-size: 10.5px;
+}
+
+.feifei-cat-seg .seg-btn.active {
+  background: rgba(255, 158, 187, 0.24);
+  color: #ffe4ec;
+}
+
+.feifei-saved-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.feifei-saved-empty {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.feifei-saved-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 3px 2px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.feifei-saved-chip.active {
+  background: rgba(255, 158, 187, 0.22);
+  border-color: rgba(255, 158, 187, 0.75);
+}
+
+.feifei-saved-apply {
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 1px 3px 1px 0;
+  font-size: 11px;
+}
+
+.feifei-saved-apply .kao {
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, sans-serif;
+  font-size: 10.5px;
+  color: #ffe2ec;
+}
+
+.feifei-saved-apply .name {
+  opacity: 0.88;
+}
+
+.feifei-saved-bind {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.72);
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.feifei-saved-bind.bind-idle {
+  background: rgba(126, 196, 248, 0.22);
+  border-color: rgba(126, 196, 248, 0.55);
+  color: #d6efff;
+}
+
+.feifei-saved-bind.bind-t1 {
+  background: rgba(255, 158, 187, 0.22);
+  border-color: rgba(255, 158, 187, 0.55);
+  color: #ffe2ec;
+}
+
+.feifei-saved-bind.bind-t2 {
+  background: rgba(255, 196, 102, 0.22);
+  border-color: rgba(255, 196, 102, 0.55);
+  color: #ffe7b8;
+}
+
+.feifei-saved-bind.bind-t3 {
+  background: rgba(255, 106, 106, 0.24);
+  border-color: rgba(255, 106, 106, 0.58);
+  color: #ffc8c6;
+}
+
+.feifei-saved-del {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 12px;
+  line-height: 1;
+  padding: 1px 4px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.feifei-saved-del:hover {
+  color: #ff9c9c;
+  background: rgba(255, 106, 106, 0.16);
+}
+
+.feifei-preset-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-height: 132px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.feifei-parts-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.feifei-part-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .feifei-part-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+}
+
+.feifei-part-lbl {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: rgba(255, 214, 227, 0.82);
+  padding-top: 3px;
+  white-space: nowrap;
+}
+
+.feifei-part-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.feifei-part-btn {
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-secondary);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5px;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.feifei-part-btn:hover {
+  background: rgba(255, 158, 187, 0.16);
+  border-color: rgba(255, 158, 187, 0.45);
+  color: #fff2f6;
+}
+
+.feifei-part-btn.active {
+  background: rgba(255, 158, 187, 0.28);
+  border-color: rgba(255, 158, 187, 0.80);
+  color: #fff6f9;
+  box-shadow: 0 0 8px rgba(255, 158, 187, 0.22);
+}
+
+.feifei-part-btn.dimmed {
+  opacity: 0.45;
+}
+
+.feifei-part-btn .glyph {
+  font-family: "SF Mono", ui-monospace, Menlo, Consolas, sans-serif;
+  font-size: 10.5px;
+  color: #ffe2ec;
+}
+
+.feifei-part-btn .name {
+  opacity: 0.85;
 }

@@ -11,34 +11,80 @@ import { catAudio } from './audio';
 import { isHumanoidSkin, resolveCustomSkin, type CatSkinConfig, type ResolvedSkin } from './catSkins';
 import { DaFeiYuRenderer, type DaFeiYuLayout } from './dafeiyuRenderer';
 import {
+  DEFAULT_CUSTOM_FACE,
+  DEFAULT_FACE_STUDIO_CONFIG,
   DEFAULT_FEIFEI_TUNING,
+  DEFAULT_SAVED_FACES,
   FEIFEI_EXPRESSION_OPTIONS,
+  FEIFEI_FACE_BROW_OPTIONS,
+  FEIFEI_FACE_EYE_OPTIONS,
+  FEIFEI_FACE_FULL_OPTIONS,
+  FEIFEI_FACE_FX_OPTIONS,
+  FEIFEI_FACE_MOUTH_OPTIONS,
+  FEIFEI_FACE_PRESET_OPTIONS,
   FEIFEI_IDLE_ACTIVITY_OPTIONS,
   FeiFeiRenderer,
+  formatCustomFaceKaomoji,
+  type FaceAnchorMetrics,
+  type FacePartOption,
+  type FacePresetCategory,
   type FeiFeiActiveMoodInfo,
+  type FeiFeiCustomFaceSpec,
   type FeiFeiExpressionId,
   type FeiFeiExpressionOption,
   type FeiFeiExpressionOverride,
+  type FeiFeiFaceBindMode,
+  type FeiFeiFaceBrowStyle,
+  type FeiFeiFaceEyeStyle,
+  type FeiFeiFaceFullMode,
+  type FeiFeiFaceFxStyle,
+  type FeiFeiFaceMouthStyle,
+  type FeiFeiFacePresetOption,
+  type FeiFeiFaceStudioConfig,
   type FeiFeiIdleActivity,
   type FeiFeiIdleActivityOption,
   type FeiFeiIdleActivityOverride,
   type FeiFeiPoseOverride,
+  type FeiFeiSavedFacePreset,
   type FeiFeiTuningConfig,
   type FeiFeiTypingTier,
 } from './feifeiRenderer';
 
 export {
+  DEFAULT_CUSTOM_FACE,
+  DEFAULT_FACE_STUDIO_CONFIG,
   DEFAULT_FEIFEI_TUNING,
+  DEFAULT_SAVED_FACES,
   FEIFEI_EXPRESSION_OPTIONS,
+  FEIFEI_FACE_BROW_OPTIONS,
+  FEIFEI_FACE_EYE_OPTIONS,
+  FEIFEI_FACE_FULL_OPTIONS,
+  FEIFEI_FACE_FX_OPTIONS,
+  FEIFEI_FACE_MOUTH_OPTIONS,
+  FEIFEI_FACE_PRESET_OPTIONS,
   FEIFEI_IDLE_ACTIVITY_OPTIONS,
+  formatCustomFaceKaomoji,
+  type FaceAnchorMetrics,
+  type FacePartOption,
+  type FacePresetCategory,
   type FeiFeiActiveMoodInfo,
+  type FeiFeiCustomFaceSpec,
   type FeiFeiExpressionId,
   type FeiFeiExpressionOption,
   type FeiFeiExpressionOverride,
+  type FeiFeiFaceBindMode,
+  type FeiFeiFaceBrowStyle,
+  type FeiFeiFaceEyeStyle,
+  type FeiFeiFaceFullMode,
+  type FeiFeiFaceFxStyle,
+  type FeiFeiFaceMouthStyle,
+  type FeiFeiFacePresetOption,
+  type FeiFeiFaceStudioConfig,
   type FeiFeiIdleActivity,
   type FeiFeiIdleActivityOption,
   type FeiFeiIdleActivityOverride,
   type FeiFeiPoseOverride,
+  type FeiFeiSavedFacePreset,
   type FeiFeiTuningConfig,
   type FeiFeiTypingTier,
 };
@@ -418,6 +464,73 @@ export class KuroCatEngine {
     const chosen = this.feifei.triggerPlaneTrickDemo(kind);
     this.wakeAction();
     return chosen;
+  }
+
+  public getFeiFeiFaceStudioConfig(): FeiFeiFaceStudioConfig {
+    return this.feifei.getFaceStudioConfig();
+  }
+
+  public setFeiFeiCustomFace(
+    patch: Partial<FeiFeiCustomFaceSpec>,
+    activate = true,
+  ): FeiFeiFaceStudioConfig {
+    const next = this.feifei.setCustomFace(patch, activate);
+    this.wakeAction();
+    return next;
+  }
+
+  public setFeiFeiCustomFaceActive(active: boolean): FeiFeiFaceStudioConfig {
+    const next = this.feifei.setCustomFaceActive(active);
+    this.wakeAction();
+    return next;
+  }
+
+  public randomizeFeiFeiCustomFace(): FeiFeiFaceStudioConfig {
+    const next = this.feifei.randomizeCustomFace();
+    this.wakeAction();
+    return next;
+  }
+
+  public saveFeiFeiCustomFace(
+    name?: string,
+    bindMode: FeiFeiFaceBindMode = 'manual',
+  ): FeiFeiSavedFacePreset {
+    const entry = this.feifei.saveCustomFace(name, bindMode);
+    this.wakeAction();
+    return entry;
+  }
+
+  public applyFeiFeiSavedFace(id: string): FeiFeiFaceStudioConfig {
+    const next = this.feifei.applySavedFace(id);
+    this.wakeAction();
+    return next;
+  }
+
+  public updateFeiFeiSavedFaceBind(
+    id: string,
+    bindMode: FeiFeiFaceBindMode,
+  ): FeiFeiFaceStudioConfig {
+    const next = this.feifei.updateSavedFaceBind(id, bindMode);
+    this.wakeAction();
+    return next;
+  }
+
+  public deleteFeiFeiSavedFace(id: string): FeiFeiFaceStudioConfig {
+    const next = this.feifei.deleteSavedFace(id);
+    this.wakeAction();
+    return next;
+  }
+
+  public importFeiFeiFaceStudioConfig(raw: unknown): FeiFeiFaceStudioConfig {
+    const next = this.feifei.importFaceStudioConfig(raw);
+    this.wakeAction();
+    return next;
+  }
+
+  public resetFeiFeiFaceStudioConfig(): FeiFeiFaceStudioConfig {
+    const next = this.feifei.resetFaceStudioConfig();
+    this.wakeAction();
+    return next;
   }
 
   public setTailKeyConfig(mode: TailKeyMode, keyIds: readonly string[]): void {

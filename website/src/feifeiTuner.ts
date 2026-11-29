@@ -2,8 +2,18 @@ import './feifeiTuner.css';
 import {
   DEFAULT_FEIFEI_TUNING,
   FEIFEI_EXPRESSION_OPTIONS,
+  FEIFEI_FACE_BROW_OPTIONS,
+  FEIFEI_FACE_EYE_OPTIONS,
+  FEIFEI_FACE_FULL_OPTIONS,
+  FEIFEI_FACE_FX_OPTIONS,
+  FEIFEI_FACE_MOUTH_OPTIONS,
+  FEIFEI_FACE_PRESET_OPTIONS,
   FEIFEI_IDLE_ACTIVITY_OPTIONS,
+  formatCustomFaceKaomoji,
+  type FacePartOption,
+  type FacePresetCategory,
   type FeiFeiExpressionOverride,
+  type FeiFeiFaceBindMode,
   type FeiFeiIdleActivityOverride,
   type FeiFeiPoseOverride,
   type FeiFeiTuningConfig,
@@ -68,6 +78,8 @@ export function initFeiFeiTuner(options: {
     return { syncVisibility: () => {}, syncControls: () => {} };
   }
 
+  const playgroundCard = skinRow.closest('.playground-card') as HTMLElement | null;
+
   const panel = document.createElement('div');
   panel.className = 'feifei-tuner collapsed hidden';
   panel.id = 'feifei-tuner-panel';
@@ -113,11 +125,16 @@ export function initFeiFeiTuner(options: {
     b.title = title;
     return b;
   };
+  const btnFaceStudio = mkActionBtn(
+    'btn-feifei-face-studio',
+    '🎨 捏表情 ▾',
+    '打开自由捏表情配置面板：支持整脸大X、20款眼睛、18款嘴巴、8款眉毛、12款特效与多表情保存',
+  );
   const btnGizmo = mkActionBtn('btn-feifei-gizmo', '🎯 轴心辅助点', '在肩膀轴心与手部中心叠加十字辅助线');
   const btnCopy = mkActionBtn('btn-feifei-copy', '📋 复制参数', '复制当前调好的 JSON 参数');
   const btnReset = mkActionBtn('btn-feifei-reset', '↺ 重置', '恢复全部默认参数与自动状态');
   const btnCollapse = mkActionBtn('btn-feifei-collapse', '展开 ▾', '收起或展开调参滑块');
-  actions.append(btnGizmo, btnCopy, btnReset, btnCollapse);
+  actions.append(btnFaceStudio, btnGizmo, btnCopy, btnReset, btnCollapse);
   bar.append(titleWrap, actions);
 
   // Preview strip (idle activities, plane tricks, 3-tier expressions, live mood badge)
@@ -168,12 +185,190 @@ export function initFeiFeiTuner(options: {
   exprRow.append(exprLbl, exprGroups);
   previewStrip.append(idleRow, exprRow);
 
+  // Modular Face Sculptor Studio ("🎨 捏表情" collapsible workbench)
+  const faceStudio = document.createElement('div');
+  faceStudio.className = 'feifei-face-studio hidden';
+  faceStudio.id = 'feifei-face-studio';
+  faceStudio.setAttribute('role', 'region');
+  faceStudio.setAttribute('aria-label', '小飞飞捏表情与常用颜表情配置面板');
+
+  const studioBar = document.createElement('div');
+  studioBar.className = 'feifei-studio-bar';
+
+  const studioTitleWrap = document.createElement('div');
+  studioTitleWrap.className = 'feifei-studio-title-wrap';
+
+  const studioTitle = document.createElement('span');
+  studioTitle.className = 'feifei-studio-title';
+  studioTitle.textContent = '🎨 捏表情配置（可独立换眼/嘴/眉/特效）';
+
+  const studioRecipeBadge = document.createElement('span');
+  studioRecipeBadge.className = 'feifei-studio-recipe';
+  studioRecipeBadge.id = 'feifei-studio-recipe';
+  studioTitleWrap.append(studioTitle, studioRecipeBadge);
+
+  const studioActions = document.createElement('div');
+  studioActions.className = 'feifei-studio-actions';
+  const btnFaceToggle = mkActionBtn('btn-face-active', '✨ 实时预览', '开启或关闭自定义捏表情实时锁定预览');
+  const btnFaceRandom = mkActionBtn('btn-face-random', '🎲 随机捏脸', '随机组合眼睛、嘴巴、眉毛与特效');
+  const faceNameInput = document.createElement('input');
+  faceNameInput.type = 'text';
+  faceNameInput.className = 'feifei-face-name-input';
+  faceNameInput.id = 'feifei-face-name';
+  faceNameInput.maxLength = 16;
+  faceNameInput.placeholder = '名称(可选)';
+  const btnFaceSave = mkActionBtn('btn-face-save', '💾 保存表情', '将当前捏好的表情保存到下方「我的表情」列表');
+  const btnFaceCopyJson = mkActionBtn('btn-face-copy-json', '📋 复制配置', '复制完整捏表情配置 JSON（含全部已保存表情）');
+  const btnFaceImportJson = mkActionBtn('btn-face-import-json', '📥 导入', '粘贴导入捏表情 JSON 配置');
+  const btnFaceReset = mkActionBtn('btn-face-reset', '↺ 默认', '恢复默认预设表情库');
+  studioActions.append(
+    btnFaceToggle,
+    btnFaceRandom,
+    faceNameInput,
+    btnFaceSave,
+    btnFaceCopyJson,
+    btnFaceImportJson,
+    btnFaceReset,
+  );
+  studioBar.append(studioTitleWrap, studioActions);
+
+  // Quick section tabs so you can jump straight to eyes/mouth/brows/fx with zero scrolling
+  type StudioTab = 'all' | 'presets' | 'fullFace' | 'eyes' | 'mouth' | 'brows' | 'fx' | 'saved';
+  let activeStudioTab: StudioTab = 'all';
+  const studioTabSeg = document.createElement('div');
+  studioTabSeg.className = 'seg-control feifei-studio-tabs';
+  studioTabSeg.setAttribute('role', 'tablist');
+  studioTabSeg.setAttribute('aria-label', '捏表情分区切换');
+  const STUDIO_TABS: ReadonlyArray<{ id: StudioTab; label: string }> = [
+    { id: 'all', label: '全部' },
+    { id: 'presets', label: '😊 预设' },
+    { id: 'fullFace', label: '🎭 整脸' },
+    { id: 'eyes', label: '👀 眼睛' },
+    { id: 'mouth', label: '👄 嘴巴' },
+    { id: 'brows', label: '🤨 眉毛' },
+    { id: 'fx', label: '✨ 特效' },
+    { id: 'saved', label: '⭐ 我的' },
+  ];
+  STUDIO_TABS.forEach((tab) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = tab.id === 'all' ? 'seg-btn active' : 'seg-btn';
+    b.dataset.studioTab = tab.id;
+    b.textContent = tab.label;
+    studioTabSeg.appendChild(b);
+  });
+
+  // Saved multi-slot expressions shelf
+  const savedSection = document.createElement('div');
+  savedSection.className = 'feifei-studio-section';
+  savedSection.dataset.studioSec = 'saved';
+  const savedHeader = document.createElement('div');
+  savedHeader.className = 'feifei-studio-sec-head';
+  const savedLbl = document.createElement('span');
+  savedLbl.className = 'feifei-studio-sec-lbl';
+  savedLbl.textContent = '⭐ 我的表情（可存多个 · 点右侧标签绑定常驻或打字分级）';
+  savedHeader.append(savedLbl);
+  const savedListEl = document.createElement('div');
+  savedListEl.className = 'feifei-saved-list';
+  savedListEl.id = 'feifei-saved-faces';
+  savedSection.append(savedHeader, savedListEl);
+
+  // Kaomoji presets shelf with category filter tabs
+  const presetSection = document.createElement('div');
+  presetSection.className = 'feifei-studio-section';
+  presetSection.dataset.studioSec = 'presets';
+  const presetHeader = document.createElement('div');
+  presetHeader.className = 'feifei-studio-sec-head';
+  const presetLbl = document.createElement('span');
+  presetLbl.className = 'feifei-studio-sec-lbl';
+  presetLbl.textContent = '😊 常用颜表情一键套用';
+  const presetCatSeg = document.createElement('div');
+  presetCatSeg.className = 'seg-control feifei-cat-seg';
+  const PRESET_CATS: ReadonlyArray<{ id: 'all' | FacePresetCategory; label: string }> = [
+    { id: 'all', label: '全部' },
+    { id: 'full', label: '整脸大X' },
+    { id: 'cute', label: '开心卖萌' },
+    { id: 'shy', label: '委屈害羞' },
+    { id: 'sassy', label: '生气坏笑' },
+    { id: 'chaos', label: '晕眩宕机' },
+  ];
+  let activePresetCat: 'all' | FacePresetCategory = 'all';
+  PRESET_CATS.forEach((c) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = c.id === 'all' ? 'seg-btn active' : 'seg-btn';
+    b.dataset.faceCat = c.id;
+    b.textContent = c.label;
+    presetCatSeg.appendChild(b);
+  });
+  presetHeader.append(presetLbl, presetCatSeg);
+
+  const presetGrid = document.createElement('div');
+  presetGrid.className = 'feifei-preset-grid';
+  presetGrid.id = 'feifei-face-presets';
+  presetSection.append(presetHeader, presetGrid);
+
+  // Modular composable parts section (Full-Face / Eyes / Mouth / Brows / FX)
+  const partsSection = document.createElement('div');
+  partsSection.className = 'feifei-studio-section feifei-parts-section';
+  partsSection.dataset.studioSec = 'parts';
+  const partsGridWrap = document.createElement('div');
+  partsGridWrap.className = 'feifei-parts-rows';
+
+  const mkPartRow = <T extends string>(
+    partKey: 'fullFace' | 'eyes' | 'mouth' | 'brows' | 'fx',
+    title: string,
+    options: ReadonlyArray<FacePartOption<T>>,
+  ) => {
+    const row = document.createElement('div');
+    row.className = 'feifei-part-row';
+    row.dataset.partRow = partKey;
+    const lbl = document.createElement('span');
+    lbl.className = 'feifei-part-lbl';
+    lbl.textContent = title;
+    const list = document.createElement('div');
+    list.className = 'feifei-part-pills';
+    options.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'feifei-part-btn';
+      btn.dataset.facePart = partKey;
+      btn.dataset.faceVal = opt.id;
+      btn.title = `${opt.glyph} ${opt.label} — ${opt.tip}`;
+
+      const gSpan = document.createElement('span');
+      gSpan.className = 'glyph';
+      gSpan.textContent = opt.glyph;
+      const nSpan = document.createElement('span');
+      nSpan.className = 'name';
+      nSpan.textContent = opt.label;
+      btn.append(gSpan, nSpan);
+      btn.addEventListener('click', () => {
+        stopAutoDemoIfRunning();
+        engine.setFeiFeiCustomFace({ [partKey]: opt.id }, true);
+        syncControls();
+      });
+      list.appendChild(btn);
+    });
+    row.append(lbl, list);
+    partsGridWrap.appendChild(row);
+  };
+
+  mkPartRow('fullFace', '🎭 整脸特写', FEIFEI_FACE_FULL_OPTIONS);
+  mkPartRow('eyes', `👀 眼睛(${FEIFEI_FACE_EYE_OPTIONS.length})`, FEIFEI_FACE_EYE_OPTIONS);
+  mkPartRow('mouth', `👄 嘴巴(${FEIFEI_FACE_MOUTH_OPTIONS.length})`, FEIFEI_FACE_MOUTH_OPTIONS);
+  mkPartRow('brows', `🤨 眉毛(${FEIFEI_FACE_BROW_OPTIONS.length})`, FEIFEI_FACE_BROW_OPTIONS);
+  mkPartRow('fx', `✨ 特效(${FEIFEI_FACE_FX_OPTIONS.length})`, FEIFEI_FACE_FX_OPTIONS);
+  partsSection.appendChild(partsGridWrap);
+
+  faceStudio.append(studioBar, studioTabSeg, savedSection, presetSection, partsSection);
+
   // Collapsible sliders grid
   const tunerGrid = document.createElement('div');
   tunerGrid.className = 'feifei-tuner-grid';
   tunerGrid.id = 'feifei-tuner-grid';
 
-  panel.append(bar, previewStrip, tunerGrid);
+  panel.append(bar, previewStrip, faceStudio, tunerGrid);
   skinRow.insertAdjacentElement('afterend', panel);
 
   const inputRefs = new Map<
@@ -187,6 +382,153 @@ export function initFeiFeiTuner(options: {
     if (liveMood.textContent !== info.label) {
       liveMood.textContent = info.label;
     }
+  };
+
+  const BIND_CYCLE: ReadonlyArray<FeiFeiFaceBindMode> = ['manual', 'idle', 't1', 't2', 't3'];
+  const BIND_LABELS: Record<FeiFeiFaceBindMode, { text: string; tip: string }> = {
+    manual: { text: '手动', tip: '仅手动点击预览（点此切换为常驻或打字分级随机池）' },
+    idle: { text: '常驻', tip: '设为平静待机时的默认表情（点此切换下一档）' },
+    t1: { text: '一级', tip: '加入一级连打随机表情池（点此切换下一档）' },
+    t2: { text: '二级', tip: '加入二级加速随机表情池（点此切换下一档）' },
+    t3: { text: '三级', tip: '加入三级过载随机表情池（点此切换下一档）' },
+  };
+
+  const renderSavedFaces = () => {
+    const st = engine.getFeiFeiFaceStudioConfig();
+    savedListEl.innerHTML = '';
+    if (st.saved.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'feifei-saved-empty';
+      empty.textContent = '暂无已保存表情，点右上角「💾 保存表情」即可收藏多套自定义表情';
+      savedListEl.appendChild(empty);
+      return;
+    }
+    const curSig = JSON.stringify(st.current);
+    st.saved.forEach((item) => {
+      const chip = document.createElement('div');
+      chip.className =
+        st.active && JSON.stringify(item.face) === curSig
+          ? 'feifei-saved-chip active'
+          : 'feifei-saved-chip';
+
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'button';
+      applyBtn.className = 'feifei-saved-apply';
+      applyBtn.title = `套用 ${item.kaomoji} ${item.name} 并载入五官编辑器`;
+      const kSpan = document.createElement('span');
+      kSpan.className = 'kao';
+      kSpan.textContent = item.kaomoji;
+      const nSpan = document.createElement('span');
+      nSpan.className = 'name';
+      nSpan.textContent = item.name;
+      applyBtn.append(kSpan, nSpan);
+      applyBtn.addEventListener('click', () => {
+        stopAutoDemoIfRunning();
+        engine.applyFeiFeiSavedFace(item.id);
+        syncControls();
+      });
+
+      const bindMeta = BIND_LABELS[item.bindMode];
+      const bindBtn = document.createElement('button');
+      bindBtn.type = 'button';
+      bindBtn.className = `feifei-saved-bind bind-${item.bindMode}`;
+      bindBtn.textContent = bindMeta.text;
+      bindBtn.title = bindMeta.tip;
+      bindBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const nextIdx = (BIND_CYCLE.indexOf(item.bindMode) + 1) % BIND_CYCLE.length;
+        engine.updateFeiFeiSavedFaceBind(item.id, BIND_CYCLE[nextIdx]);
+        syncControls();
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'feifei-saved-del';
+      delBtn.textContent = '×';
+      delBtn.title = `删除「${item.name}」`;
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        engine.deleteFeiFeiSavedFace(item.id);
+        syncControls();
+      });
+
+      chip.append(applyBtn, bindBtn, delBtn);
+      savedListEl.appendChild(chip);
+    });
+  };
+
+  const renderPresetGrid = () => {
+    const st = engine.getFeiFeiFaceStudioConfig();
+    const curSig = JSON.stringify(st.current);
+    presetGrid.innerHTML = '';
+    const list =
+      activePresetCat === 'all'
+        ? FEIFEI_FACE_PRESET_OPTIONS
+        : FEIFEI_FACE_PRESET_OPTIONS.filter((p) => p.category === activePresetCat);
+    list.forEach((p) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className =
+        st.active && JSON.stringify(p.face) === curSig
+          ? 'feifei-expr-btn feifei-preset-btn active'
+          : 'feifei-expr-btn feifei-preset-btn';
+      btn.dataset.facePreset = p.id;
+      btn.title = `${p.kaomoji} ${p.label} — ${p.tip}（套用后可继续单独换眼/换嘴）`;
+      const kSpan = document.createElement('span');
+      kSpan.className = 'kao';
+      kSpan.textContent = p.kaomoji;
+      const nSpan = document.createElement('span');
+      nSpan.className = 'name';
+      nSpan.textContent = p.label;
+      btn.append(kSpan, nSpan);
+      btn.addEventListener('click', () => {
+        stopAutoDemoIfRunning();
+        engine.setFeiFeiCustomFace({ ...p.face }, true);
+        syncControls();
+      });
+      presetGrid.appendChild(btn);
+    });
+  };
+
+  const syncFaceStudio = () => {
+    const st = engine.getFeiFeiFaceStudioConfig();
+    const isOpen = !faceStudio.classList.contains('hidden');
+    btnFaceStudio.classList.toggle('active', isOpen || st.active);
+    btnFaceStudio.textContent = isOpen ? '🎨 捏表情 ▴' : '🎨 捏表情 ▾';
+    btnFaceToggle.classList.toggle('active', st.active);
+    btnFaceToggle.textContent = st.active ? '✅ 预览中(点此恢复自动)' : '✨ 启用预览';
+    studioRecipeBadge.textContent = formatCustomFaceKaomoji(st.current);
+
+    faceStudio.querySelectorAll<HTMLButtonElement>('[data-face-part]').forEach((b) => {
+      const part = b.dataset.facePart as keyof typeof st.current | undefined;
+      const val = b.dataset.faceVal;
+      if (!part || !val) return;
+      const isSelected = st.current[part] === val;
+      const isDimmed = st.current.fullFace !== 'none' && (part === 'eyes' || part === 'mouth' || part === 'brows');
+      b.classList.toggle('active', isSelected && !isDimmed);
+      b.classList.toggle('dimmed', isDimmed);
+    });
+
+    presetCatSeg.querySelectorAll<HTMLButtonElement>('[data-face-cat]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.faceCat === activePresetCat);
+    });
+    studioTabSeg.querySelectorAll<HTMLButtonElement>('[data-studio-tab]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.studioTab === activeStudioTab);
+    });
+    const isPartTab =
+      activeStudioTab === 'fullFace' ||
+      activeStudioTab === 'eyes' ||
+      activeStudioTab === 'mouth' ||
+      activeStudioTab === 'brows' ||
+      activeStudioTab === 'fx';
+    savedSection.classList.toggle('tab-hidden', activeStudioTab !== 'all' && activeStudioTab !== 'saved');
+    presetSection.classList.toggle('tab-hidden', activeStudioTab !== 'all' && activeStudioTab !== 'presets');
+    partsSection.classList.toggle('tab-hidden', activeStudioTab !== 'all' && !isPartTab);
+    partsGridWrap.querySelectorAll<HTMLElement>('[data-part-row]').forEach((row) => {
+      row.classList.toggle('tab-hidden', isPartTab && row.dataset.partRow !== activeStudioTab);
+    });
+    renderSavedFaces();
+    renderPresetGrid();
   };
 
   const syncControls = () => {
@@ -206,14 +548,30 @@ export function initFeiFeiTuner(options: {
       b.classList.toggle('active', b.dataset.feifeiIdle === idleAct);
     });
     const expr = engine.getFeiFeiExpressionOverride();
+    const faceActive = engine.getFeiFeiFaceStudioConfig().active;
     exprGroups.querySelectorAll<HTMLButtonElement>('[data-feifei-expr]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.feifeiExpr === expr);
+      const isAutoBtn = b.dataset.feifeiExpr === 'auto';
+      b.classList.toggle('active', isAutoBtn ? expr === 'auto' && !faceActive : b.dataset.feifeiExpr === expr);
     });
+    syncFaceStudio();
     syncMoodBadge();
+  };
+
+  const syncStagePin = () => {
+    if (!playgroundCard) return;
+    const isFeiFei = getCurrentSkinId() === 'feifei';
+    const isStudioOpen = isFeiFei && !faceStudio.classList.contains('hidden');
+    const prevStudioOpen = playgroundCard.classList.contains('feifei-studio-open');
+    playgroundCard.classList.toggle('feifei-sticky-stage', isFeiFei);
+    playgroundCard.classList.toggle('feifei-studio-open', isStudioOpen);
+    if (prevStudioOpen !== isStudioOpen) {
+      window.requestAnimationFrame(() => engine.resize());
+    }
   };
 
   const syncVisibility = () => {
     panel.classList.toggle('hidden', getCurrentSkinId() !== 'feifei');
+    syncStagePin();
     syncMoodBadge();
   };
 
@@ -232,7 +590,7 @@ export function initFeiFeiTuner(options: {
     });
     idleBtns.appendChild(btn);
   };
-  addIdleBtn('auto', '自动随机', '静默 12 秒后自动随机进入打瞌睡、画肖像或吃棒棒糖');
+  addIdleBtn('auto', '自动随机', '静默 12 秒后自动随机进入打瞌睡、画肖像、吃棒棒糖或开心喝奶');
   FEIFEI_IDLE_ACTIVITY_OPTIONS.forEach((opt) => {
     addIdleBtn(opt.id, `${opt.emoji} ${opt.label}`, opt.tip);
   });
@@ -260,9 +618,9 @@ export function initFeiFeiTuner(options: {
   exprGroups.appendChild(autoExprBtn);
 
   const tierMeta: ReadonlyArray<{ tier: 1 | 2 | 3; tag: string; tip: string }> = [
-    { tier: 1, tag: '一级 · 微笑', tip: '约 ≥4.0 键/秒时随机抽取' },
-    { tier: 2, tag: '二级 · ><', tip: '约 ≥5.8 键/秒时随机抽取' },
-    { tier: 3, tag: '三级 · 过载', tip: '约 ≥7.4 键/秒时随机抽取（生气 + 蚊香眼 + 呆萌）' },
+    { tier: 1, tag: '一级 · 轻快', tip: '约 ≥4.0 键/秒时随机抽取（小得瑟 / 亮晶晶 / 俏皮Wink）' },
+    { tier: 2, tag: '二级 · 加速', tip: '约 ≥5.8 键/秒时随机抽取（手忙脚乱 / 惊呆白圆眼 / 鼓腮憋气）' },
+    { tier: 3, tag: '三级 · 过载', tip: '约 ≥7.4 键/秒时随机抽取（咬牙 / 气鼓鼓 / 蚊香眼 / 吓坏大X脸）' },
   ];
   for (const tm of tierMeta) {
     const group = document.createElement('div');
@@ -365,6 +723,81 @@ export function initFeiFeiTuner(options: {
     });
   });
 
+  // Face Studio interactions
+  btnFaceStudio.addEventListener('click', () => {
+    faceStudio.classList.toggle('hidden');
+    syncStagePin();
+    syncFaceStudio();
+  });
+
+  studioTabSeg.querySelectorAll<HTMLButtonElement>('[data-studio-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.studioTab as StudioTab | undefined;
+      if (!tab) return;
+      activeStudioTab = tab;
+      syncFaceStudio();
+    });
+  });
+
+  btnFaceToggle.addEventListener('click', () => {
+    const next = !engine.getFeiFeiFaceStudioConfig().active;
+    if (next) stopAutoDemoIfRunning();
+    engine.setFeiFeiCustomFaceActive(next);
+    syncControls();
+  });
+
+  btnFaceRandom.addEventListener('click', () => {
+    stopAutoDemoIfRunning();
+    engine.randomizeFeiFeiCustomFace();
+    syncControls();
+  });
+
+  btnFaceSave.addEventListener('click', () => {
+    engine.saveFeiFeiCustomFace(faceNameInput.value);
+    faceNameInput.value = '';
+    btnFaceSave.textContent = '✅ 已保存';
+    window.setTimeout(() => {
+      btnFaceSave.textContent = '💾 保存表情';
+    }, 1200);
+    syncControls();
+  });
+
+  btnFaceCopyJson.addEventListener('click', () => {
+    const cfg = engine.getFeiFeiFaceStudioConfig();
+    void navigator.clipboard.writeText(JSON.stringify(cfg, null, 2)).then(() => {
+      btnFaceCopyJson.textContent = '✅ 已复制';
+      window.setTimeout(() => {
+        btnFaceCopyJson.textContent = '📋 复制配置';
+      }, 1500);
+    });
+  });
+
+  btnFaceImportJson.addEventListener('click', () => {
+    const raw = window.prompt('粘贴捏表情 JSON 配置（来自「复制配置」）：');
+    if (!raw || !raw.trim()) return;
+    try {
+      const parsed = JSON.parse(raw);
+      engine.importFeiFeiFaceStudioConfig(parsed);
+      syncControls();
+    } catch {
+      window.alert('JSON 格式有误，请粘贴有效的捏表情配置 JSON。');
+    }
+  });
+
+  btnFaceReset.addEventListener('click', () => {
+    engine.resetFeiFeiFaceStudioConfig();
+    syncControls();
+  });
+
+  presetCatSeg.querySelectorAll<HTMLButtonElement>('[data-face-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cat = btn.dataset.faceCat as 'all' | FacePresetCategory | undefined;
+      if (!cat) return;
+      activePresetCat = cat;
+      syncFaceStudio();
+    });
+  });
+
   // Utility action buttons
   btnGizmo.addEventListener('click', () => {
     const cur = engine.getFeiFeiTuning();
@@ -377,6 +810,7 @@ export function initFeiFeiTuner(options: {
     engine.setFeiFeiPoseOverride('auto');
     engine.setFeiFeiExpressionOverride('auto');
     engine.setFeiFeiIdleActivityOverride('auto');
+    engine.setFeiFeiCustomFaceActive(false);
     syncControls();
   });
 
