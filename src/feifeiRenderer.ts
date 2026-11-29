@@ -36,6 +36,41 @@ import {
   type FeiFeiSavedFacePreset,
 } from './feifeiFaceBuilder';
 
+function resolveFeiFeiLayoutMetrics(layout: DaFeiYuLayout) {
+  const id = layout.keyboardLayout ?? (layout.is108 ? '108' : '65');
+  if (id === '108') {
+    return {
+      charX: 268,
+      baseCharY: 396,
+      drawW: 260,
+      mouseShiftTyping: -88,
+      mouseShiftIdle: -115,
+      typingShiftAmp: 22,
+      maxMouseReachBonus: 10,
+    };
+  }
+  if (id === '98') {
+    return {
+      charX: 232,
+      baseCharY: 394,
+      drawW: 256,
+      mouseShiftTyping: -64,
+      mouseShiftIdle: -74,
+      typingShiftAmp: 18,
+      maxMouseReachBonus: 5,
+    };
+  }
+  return {
+    charX: 192,
+    baseCharY: 392,
+    drawW: 252,
+    mouseShiftTyping: -38,
+    mouseShiftIdle: -34,
+    typingShiftAmp: 13,
+    maxMouseReachBonus: 0,
+  };
+}
+
 export {
   DEFAULT_CUSTOM_FACE,
   DEFAULT_FACE_STUDIO_CONFIG,
@@ -1048,9 +1083,8 @@ export class FeiFeiRenderer {
       this.spawnParticles(pt.x, pt.y - 8, 3, true);
     } else if (mouseBusy) {
       // Simultaneous mouse + keyboard: left hand holds mouse palm, right hand taps keyboard cleanly
-      const charX = layout.is108 ? 268 : 192;
-      const shiftBase = layout.is108 ? -88 : -38;
-      const curCharX = charX + shiftBase;
+      const metrics = resolveFeiFeiLayoutMetrics(layout);
+      const curCharX = metrics.charX + metrics.mouseShiftTyping;
       const comfortX = Math.max(curCharX - 10, Math.min(curCharX + 98, pt.x));
       const comfortY = Math.min(layout.kbCenterY + 22 + reachExtraY, pt.y);
       this.rightHand.tx = comfortX;
@@ -1059,9 +1093,10 @@ export class FeiFeiRenderer {
       this.rightHand.squash = 1;
       this.rightHand.heldVks.add(vk);
     } else {
-      const charX = layout.is108 ? 268 : 192;
+      const metrics = resolveFeiFeiLayoutMetrics(layout);
+      const charX = metrics.charX;
       this.bodyTiltTarget = normX * 0.088;
-      this.bodyShiftTarget = normX * (layout.is108 ? 22 : 13);
+      this.bodyShiftTarget = normX * metrics.typingShiftAmp;
       const comfortX =
         charX +
         this.bodyShiftTarget +
@@ -1538,7 +1573,8 @@ export class FeiFeiRenderer {
       this.nextBlinkAt = now + 4400 + Math.random() * 2700;
     }
 
-    const charX = layout.is108 ? 268 : 192;
+    const layoutMetrics = resolveFeiFeiLayoutMetrics(layout);
+    const charX = layoutMetrics.charX;
     if (isHappy && Math.random() < 0.06) {
       this.spawnParticles(charX + this.bodyShiftX, 114, 1, false);
     } else if (activeTypingExpr === 't1_smug' && Math.random() < 0.020) {
@@ -1657,7 +1693,7 @@ export class FeiFeiRenderer {
         (milkState.sucking ? -1.2 + milkState.suckPulse * 1.8 : milkState.savoring ? -2.2 : 0.4) * bl;
       this.bodyDiveY += (targetDive - this.bodyDiveY) * (1 - Math.exp(-14 * dt));
     } else if (mouseMode) {
-      const baseShift = layout.is108 ? -115 : -34;
+      const baseShift = layoutMetrics.mouseShiftIdle;
       this.bodyShiftTarget = baseShift + (layout.mouseNX - 0.5) * 12;
       this.bodyTiltTarget = -0.085;
       this.bodyDiveY += (6.5 - this.bodyDiveY) * (1 - Math.exp(-13 * dt));
@@ -2033,14 +2069,15 @@ export class FeiFeiRenderer {
   }
 
   private computeGeom(_now: number, layout: DaFeiYuLayout) {
-    const charX = layout.is108 ? 268 : 192;
-    const baseCharY = (layout.is108 ? 396 : 392) + this.tuning.bodyOffsetY;
+    const layoutMetrics = resolveFeiFeiLayoutMetrics(layout);
+    const charX = layoutMetrics.charX;
+    const baseCharY = layoutMetrics.baseCharY + this.tuning.bodyOffsetY;
     const sleepSlow = this.visualIdleActivity === 'sleep' ? this.idleActivityBlend : 0;
     const breathAmp = 2.1 + sleepSlow * 1.1;
     const breath = Math.sin(this.breathPhase) * breathAmp + this.bodyBob * 3.6 + this.bodyDiveY;
     const charCenterX = charX + this.bodyShiftX;
     const charBaseY = baseCharY + breath;
-    const drawW = (layout.is108 ? 260 : 252) * this.tuning.bodyScale;
+    const drawW = layoutMetrics.drawW * this.tuning.bodyScale;
     const drawH = drawW * (SPRITE_H / SPRITE_W);
     const pivotOff = 72 * this.tuning.bodyScale;
     const pivotY = charBaseY - pivotOff;
@@ -3299,7 +3336,7 @@ export class FeiFeiRenderer {
     this.leftHand.squash *= Math.exp(-14 * dt);
     this.rightHand.squash *= Math.exp(-14 * dt);
 
-    const maxMouseReach = this.tuning.mouseMaxReach + (layout.is108 ? 10 : 0);
+    const maxMouseReach = this.tuning.mouseMaxReach + resolveFeiFeiLayoutMetrics(layout).maxMouseReachBonus;
     const maxReachL = layout.privacyMode
       ? 82
       : mouseMode
