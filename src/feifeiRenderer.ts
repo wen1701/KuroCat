@@ -41,7 +41,7 @@ function resolveFeiFeiLayoutMetrics(layout: DaFeiYuLayout) {
   if (id === '108') {
     return {
       charX: 268,
-      baseCharY: 396,
+      baseCharY: 387,
       drawW: 260,
       mouseShiftTyping: -88,
       mouseShiftIdle: -115,
@@ -52,12 +52,23 @@ function resolveFeiFeiLayoutMetrics(layout: DaFeiYuLayout) {
   if (id === '98') {
     return {
       charX: 232,
-      baseCharY: 394,
+      baseCharY: 386,
       drawW: 256,
       mouseShiftTyping: -64,
       mouseShiftIdle: -74,
       typingShiftAmp: 18,
       maxMouseReachBonus: 5,
+    };
+  }
+  if (id === 'macbook') {
+    return {
+      charX: 192,
+      baseCharY: 387,
+      drawW: 252,
+      mouseShiftTyping: -38,
+      mouseShiftIdle: -34,
+      typingShiftAmp: 13,
+      maxMouseReachBonus: 0,
     };
   }
   return {
@@ -127,7 +138,7 @@ interface FloatingParticle {
 
 const SPRITE_W = 240;
 const SPRITE_H = 312;
-const FEIFEI_TUNING_STORAGE_KEY = 'kurocat_feifei_tuning_v1';
+const FEIFEI_TUNING_STORAGE_KEY = 'kurocat_feifei_tuning_v2';
 const FEIFEI_FACE_STUDIO_STORAGE_KEY = 'kurocat_feifei_face_studio_v2';
 
 export type FeiFeiPoseOverride = 'auto' | 'idle' | 'typing' | 'mouse' | 'happy';
@@ -262,14 +273,14 @@ export interface FeiFeiTuningConfig {
 }
 
 export const DEFAULT_FEIFEI_TUNING: Readonly<FeiFeiTuningConfig> = {
-  pivotYOffset: 2.5,
-  pivotXSpread: 6.5,
-  idleArmLen: 53,
+  pivotYOffset: -2.0,
+  pivotXSpread: 2.5,
+  idleArmLen: 56,
   idleArmSpread: 12,
   armBend: 3,
-  typingMaxReach: 71,
+  typingMaxReach: 78,
   happyArmLen: 65,
-  mouseMaxReach: 106,
+  mouseMaxReach: 112,
   mouseGripOffsetY: 0,
   mouseGripOffsetX: 0,
   armThickness: 0.87,
@@ -373,6 +384,8 @@ export class FeiFeiRenderer {
   private overlaysReady = false;
   private eyelessStripCanvas: HTMLCanvasElement | null = null;
   private blankFaceCanvas: HTMLCanvasElement | null = null;
+  private shoulderRufflesCanvas: HTMLCanvasElement | null = null;
+  private shoulderCapsCanvas: HTMLCanvasElement | null = null;
 
   private lastKeyAt = -10000;
   private lastKeyGazeAt = -10000;
@@ -530,6 +543,16 @@ export class FeiFeiRenderer {
       this.blankFaceCanvas.width = 0;
       this.blankFaceCanvas.height = 0;
       this.blankFaceCanvas = null;
+    }
+    if (this.shoulderRufflesCanvas) {
+      this.shoulderRufflesCanvas.width = 0;
+      this.shoulderRufflesCanvas.height = 0;
+      this.shoulderRufflesCanvas = null;
+    }
+    if (this.shoulderCapsCanvas) {
+      this.shoulderCapsCanvas.width = 0;
+      this.shoulderCapsCanvas.height = 0;
+      this.shoulderCapsCanvas = null;
     }
     this.overlaysReady = false;
   }
@@ -2081,10 +2104,12 @@ export class FeiFeiRenderer {
     const drawH = drawW * (SPRITE_H / SPRITE_W);
     const pivotOff = 72 * this.tuning.bodyScale;
     const pivotY = charBaseY - pivotOff;
+    const scaleX = 1 + this.bodyBob * 0.020;
+    const scaleY = 1 - this.bodyBob * 0.016;
 
     const spritePointToWorld = (normX: number, normY: number) => {
-      const lx = (normX - 0.5) * drawW;
-      const ly = normY * drawH - drawH + pivotOff;
+      const lx = (normX - 0.5) * drawW * scaleX;
+      const ly = (normY * drawH - drawH + pivotOff) * scaleY;
       const c = Math.cos(this.bodyTilt);
       const s = Math.sin(this.bodyTilt);
       return {
@@ -2100,6 +2125,8 @@ export class FeiFeiRenderer {
       drawH,
       pivotOff,
       pivotY,
+      scaleX,
+      scaleY,
       spritePointToWorld,
     };
   }
@@ -2198,6 +2225,113 @@ export class FeiFeiRenderer {
       faceCanvas.height = faceH;
       faceCanvas.getContext('2d')?.putImageData(faceData, 0, 0);
       this.blankFaceCanvas = faceCanvas;
+
+      // 3) Hand-drawn left & right shoulder lace ruffles extracted directly from `feifei_idle.png`:
+      //    - `shoulderRufflesCanvas`: full wing ruffles (y=151..196) for outward/downward typing & mouse arms
+      //    - `shoulderCapsCanvas`: feathered upper-outer shoulder crests only (y=151..169) for arms folding
+      //      inward in front of the chest (milk, lollipop, sleep) so forearms & cuffs are never sliced!
+      const ruffleCanvas = document.createElement('canvas');
+      ruffleCanvas.width = SPRITE_W;
+      ruffleCanvas.height = SPRITE_H;
+      const capCanvas = document.createElement('canvas');
+      capCanvas.width = SPRITE_W;
+      capCanvas.height = SPRITE_H;
+      const rctx = ruffleCanvas.getContext('2d');
+      const cctx = capCanvas.getContext('2d');
+      if (rctx && cctx) {
+        const ruffleImg = rctx.createImageData(SPRITE_W, SPRITE_H);
+        const capImg = cctx.createImageData(SPRITE_W, SPRITE_H);
+        const rdata = ruffleImg.data;
+        const cdata = capImg.data;
+        const isInk = (x: number, y: number): boolean => {
+          const i = (y * SPRITE_W + x) * 4;
+          const r = base[i];
+          const g = base[i + 1];
+          const b = base[i + 2];
+          const a = base[i + 3];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          return a > 110 && lum < 178 && r >= b - 4;
+        };
+
+        for (const side of [-1, 1] as const) {
+          const outerX = new Map<number, number>();
+          for (let y = 151; y <= 196; y++) {
+            if (side === -1) {
+              const xMin = y < 184 ? 72 : y < 192 ? 75 : 79;
+              for (let x = xMin; x < 89; x++) {
+                if (isInk(x, y)) {
+                  outerX.set(y, x);
+                  break;
+                }
+              }
+            } else {
+              const xMax = y < 184 ? 168 : y < 192 ? 165 : 161;
+              for (let x = xMax; x > 151; x--) {
+                if (isInk(x, y)) {
+                  outerX.set(y, x);
+                  break;
+                }
+              }
+            }
+          }
+
+          const topY = new Map<number, number>();
+          const xStart = side === -1 ? 72 : 149;
+          const xEnd = side === -1 ? 91 : 168;
+          for (let x = xStart; x <= xEnd; x++) {
+            for (let y = 151; y < 170; y++) {
+              if (isInk(x, y)) {
+                topY.set(x, y);
+                break;
+              }
+            }
+          }
+
+          for (let y = 151; y <= 196; y++) {
+            const ox = outerX.get(y);
+            if (ox === undefined) continue;
+            const x0 = side === -1 ? ox : 149;
+            const x1 = side === -1 ? 91 : ox;
+            for (let x = x0; x <= x1; x++) {
+              const ty = topY.get(x);
+              if (ty === undefined || y < ty) continue;
+              const i = (y * SPRITE_W + x) * 4;
+              let fade = 1.0;
+              if (side === -1 && x >= 89) {
+                fade *= Math.max(0, (91.5 - x) / 3.0);
+              } else if (side === 1 && x <= 151) {
+                fade *= Math.max(0, (x - 148.5) / 3.0);
+              }
+              if (y >= 192) {
+                fade *= Math.max(0, (197.0 - y) / 5.0);
+              }
+              rdata[i] = base[i];
+              rdata[i + 1] = base[i + 1];
+              rdata[i + 2] = base[i + 2];
+              rdata[i + 3] = Math.round(base[i + 3] * fade);
+
+              // Crisp top shoulder ruffle lobe (y=151..171) for inward-folded chest poses:
+              // stays razor-sharp with no foggy white blur over sleeves while letting bent elbows & forearms clear cleanly!
+              if (y <= 172) {
+                let capFade = fade;
+                if (y >= 170) {
+                  capFade *= Math.max(0, (172.5 - y) / 3.0);
+                }
+                if (capFade > 0.005) {
+                  cdata[i] = base[i];
+                  cdata[i + 1] = base[i + 1];
+                  cdata[i + 2] = base[i + 2];
+                  cdata[i + 3] = Math.round(base[i + 3] * capFade);
+                }
+              }
+            }
+          }
+        }
+        rctx.putImageData(ruffleImg, 0, 0);
+        cctx.putImageData(capImg, 0, 0);
+        this.shoulderRufflesCanvas = ruffleCanvas;
+        this.shoulderCapsCanvas = capCanvas;
+      }
 
       return true;
     } catch {
@@ -2847,14 +2981,29 @@ export class FeiFeiRenderer {
         }
       }
 
-      // Cute pursed sucking mouth centered right around the bottle nipple
-      ctx.fillStyle = '#f29a94';
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 1.95;
-      ctx.beginPath();
-      ctx.ellipse(mx, my + 0.4, 4.5 - sp * 1.1, 3.3 + sp * 0.75, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      // Cute pursed sucking lips hugging directly around the tucked bottle nipple
+      const mcNow = this.getMilkCycle(now);
+      if (mcNow.liftAmt > 0.58) {
+        // Soft curved pursed upper-lip cradle right over the tucked nipple tip (zero floating O gap!)
+        ctx.fillStyle = 'rgba(242, 154, 148, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(mx, my + 0.6, 5.0 - sp * 0.7, 2.5 + sp * 0.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.moveTo(mx - 4.4 + sp * 0.6, my - 0.6);
+        ctx.quadraticCurveTo(mx, my - 2.8 - sp * 0.4, mx + 4.4 - sp * 0.6, my - 0.6);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#f29a94';
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.95;
+        ctx.beginPath();
+        ctx.ellipse(mx, my + 0.4, 4.5 - sp * 1.1, 3.3 + sp * 0.75, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
 
       // Tiny lively comic "嘬!" suction flicks beside cheeks at peak suck pulse
       if (sp > 0.35) {
@@ -3060,7 +3209,7 @@ export class FeiFeiRenderer {
       }
       ctx.translate(g.charCenterX, g.pivotY);
       ctx.rotate(this.bodyTilt);
-      ctx.scale(1 + this.bodyBob * 0.020, 1 - this.bodyBob * 0.016);
+      ctx.scale(g.scaleX, g.scaleY);
       ctx.drawImage(img, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
 
       if (composableFace) {
@@ -3201,11 +3350,14 @@ export class FeiFeiRenderer {
     const reachExtraY = Math.max(-18, (this.tuning.typingMaxReach - 93) * 0.85);
 
     const boardCenter = g.spritePointToWorld(0.50, 0.670);
-    const isDrawingBack = Boolean(
+    const isDrawActive = Boolean(
       this.visualIdleActivity === 'draw' &&
         drawCycle &&
-        !drawCycle.showFront &&
+        this.idleActivityBlend > 0.02 &&
         !layout.privacyMode,
+    );
+    const isSketchingPhase = Boolean(
+      isDrawActive && drawCycle && (drawCycle.phase === 'look' || drawCycle.phase === 'sketch'),
     );
 
     let lTargetX: number;
@@ -3230,33 +3382,35 @@ export class FeiFeiRenderer {
     } else if (activeIdleAct === 'draw' && drawCycle) {
       const gentleBob = Math.sin(now * 0.0034) * 1.3;
       if (drawCycle.phase === 'look') {
-        // Left hand steadies board; right hand holds crayon up beside board like a serious portrait painter sizing you up!
+        // Left hand grips outer-left rim of board; right hand holds crayon cleanly outside right side sizing you up!
         const measure = Math.sin(now * 0.007) * 2.5;
-        lTargetX = boardCenter.x - 45;
+        lTargetX = boardCenter.x - 48.5;
         lTargetY = boardCenter.y + 4 + gentleBob;
-        rTargetX = boardCenter.x + 48;
-        rTargetY = boardCenter.y - 24 + measure;
+        rTargetX = boardCenter.x + 66;
+        rTargetY = boardCenter.y - 12 + measure;
       } else if (drawCycle.phase === 'sketch') {
-        // Frantic scribbling behind the board! Crayon tip & hand dart around behind top-right of board
-        const scribX = Math.sin(now * 0.036) * 16 + Math.cos(now * 0.021) * 7;
-        const scribY = Math.cos(now * 0.044) * 8;
-        lTargetX = boardCenter.x - 45;
+        // Frantic scribbling behind the board: cuff & hand stay cleanly hidden behind wood while crayon darts above!
+        const scribX = Math.sin(now * 0.036) * 9 + Math.cos(now * 0.021) * 4;
+        const scribY = Math.cos(now * 0.044) * 3.5;
+        lTargetX = boardCenter.x - 48.5;
         lTargetY = boardCenter.y + 4 + Math.sin(now * 0.025) * 1.2;
-        rTargetX = boardCenter.x + 18 + scribX;
-        rTargetY = boardCenter.y - 21 + scribY;
+        rTargetX = boardCenter.x + 10 + scribX;
+        rTargetY = boardCenter.y - 6 + scribY;
       } else if (drawCycle.phase === 'reveal') {
-        // Proudly presenting the chaotic portrait facing the screen with both hands!
-        const proudSway = Math.sin(now * 0.0055) * 3.0;
-        lTargetX = boardCenter.x - 45 + proudSway;
-        lTargetY = boardCenter.y - 2 + gentleBob;
-        rTargetX = boardCenter.x + 45 + proudSway;
-        rTargetY = boardCenter.y - 2 + gentleBob;
+        // Proudly presenting the chaotic portrait in lockstep with board's gentle proudTilt!
+        const proudTilt = Math.sin(now * 0.0055) * 0.045;
+        const rimDy = 48.5 * Math.sin(proudTilt);
+        lTargetX = boardCenter.x - 48.5;
+        lTargetY = boardCenter.y - 2 - rimDy + gentleBob * 0.5;
+        rTargetX = boardCenter.x + 48.5;
+        rTargetY = boardCenter.y - 2 + rimDy + gentleBob * 0.5;
       } else {
-        // Flipping the board around
-        lTargetX = boardCenter.x - 40;
-        lTargetY = boardCenter.y + 2;
-        rTargetX = boardCenter.x + 40;
-        rTargetY = boardCenter.y + 2;
+        // Flipping the board around: hands follow the shrinking rim smoothly without clipping
+        const flipEdge = 38 + 10.5 * drawCycle.flipScaleX;
+        lTargetX = boardCenter.x - flipEdge;
+        lTargetY = boardCenter.y + 1;
+        rTargetX = boardCenter.x + flipEdge;
+        rTargetY = boardCenter.y + 1;
       }
     } else if (activeIdleAct === 'lollipop') {
       const lick = lollipopCycle ? lollipopCycle.lickAmt : 0;
@@ -3323,7 +3477,11 @@ export class FeiFeiRenderer {
     }
 
     const hLerp = 1 - Math.exp(-(
-      (activeIdleAct === 'draw' && drawCycle?.phase === 'sketch') || activeIdleAct === 'milk'
+      (activeIdleAct === 'draw' &&
+        (drawCycle?.phase === 'sketch' ||
+          drawCycle?.phase === 'flip_to_front' ||
+          drawCycle?.phase === 'flip_to_back')) ||
+      activeIdleAct === 'milk'
         ? 28
         : activeIdleAct !== 'none'
           ? 21
@@ -3363,46 +3521,112 @@ export class FeiFeiRenderer {
     let drawnL: { cx: number; cy: number; px: number; py: number };
     let drawnR: { cx: number; cy: number; px: number; py: number };
 
-    if (isDrawingBack && drawCycle) {
-      // Sketching behind the board: right arm & crayon sit BEHIND the wooden board back so only crayon tip & scribbling hand peek over!
-      drawnR = this.drawChubbyPinkArm(
-        ctx,
-        shR.x,
-        shR.y,
-        this.rightHand.x,
-        this.rightHand.y,
-        'right',
-        this.rightHand.squash,
-        maxReachR,
-      );
-      this.drawCrayon(
-        ctx,
-        this.rightHand.x,
-        this.rightHand.y,
-        drawCycle.phase === 'look' ? -0.42 : -0.95 + Math.sin(now * 0.038) * 0.22,
-        this.idleActivityBlend,
-      );
-      this.drawPortraitBoard(
-        ctx,
-        boardCenter.x,
-        boardCenter.y,
-        now,
-        drawCycle,
-        this.idleActivityBlend,
-      );
-      drawnL = this.drawChubbyPinkArm(
-        ctx,
-        shL.x,
-        shL.y,
-        this.leftHand.x,
-        this.leftHand.y,
-        'left',
-        this.leftHand.squash,
-        maxReachL,
-      );
-    } else {
-      // Revealing front of portrait board (or normal / lollipop / milk / sleep)
-      if (this.visualIdleActivity === 'draw' && drawCycle && this.idleActivityBlend > 0.02 && !layout.privacyMode) {
+    const milkBendOverride =
+      this.visualIdleActivity === 'milk' && !layout.privacyMode && this.idleActivityBlend > 0.05
+        ? this.tuning.armBend + 12.8 * this.idleActivityBlend
+        : undefined;
+    const lollipopRightBendOverride =
+      this.visualIdleActivity === 'lollipop' && !layout.privacyMode && this.idleActivityBlend > 0.05
+        ? this.tuning.armBend + 8.5 * this.idleActivityBlend
+        : undefined;
+
+    const spritesForRuffle = this.ensureSprites();
+    const hasShoulderOverlays = Boolean(
+      this.ensureOverlays(spritesForRuffle.idle) && this.shoulderRufflesCanvas && this.shoulderCapsCanvas,
+    );
+    const drawHalfOverlay = (
+      side: -1 | 1,
+      fullAlpha: number,
+      capAlpha: number,
+    ) => {
+      if (!hasShoulderOverlays || (fullAlpha <= 0.01 && capAlpha <= 0.01)) return;
+      ctx.save();
+      ctx.translate(g.charCenterX, g.pivotY);
+      ctx.rotate(this.bodyTilt);
+      ctx.scale(g.scaleX, g.scaleY);
+      ctx.beginPath();
+      if (side === -1) {
+        ctx.rect(-g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW * 0.5, g.drawH);
+      } else {
+        ctx.rect(0, -g.drawH + g.pivotOff, g.drawW * 0.5, g.drawH);
+      }
+      ctx.clip();
+      if (fullAlpha > 0.01) {
+        ctx.globalAlpha = fullAlpha;
+        ctx.drawImage(this.shoulderRufflesCanvas!, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
+      }
+      if (capAlpha > 0.01) {
+        ctx.globalAlpha = capAlpha;
+        ctx.drawImage(this.shoulderCapsCanvas!, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
+      }
+      ctx.restore();
+    };
+
+    if (isDrawActive && drawCycle) {
+      // True 3D painter's order for portrait drawing:
+      // 1) Curved sleeves emerge from behind the board;
+      // 2) Full hand-drawn shoulder lace ruffles drape cleanly over both sleeve roots BEFORE the board;
+      // 3) Wooden portrait board sits in front of the dress, ruffles, upper sleeves & sketching hand;
+      // 4) Gripping lace cuffs & chibi hands wrap cleanly over the outer wooden edges!
+      const drawHoldBendL = this.tuning.armBend + (isSketchingPhase ? 10.5 : 11.2) * this.idleActivityBlend;
+      const drawHoldBendR = this.tuning.armBend + 11.2 * this.idleActivityBlend;
+
+      if (isSketchingPhase) {
+        const behindBoardT = Math.max(0, Math.min(1, (boardCenter.x + 56 - this.rightHand.x) / 26));
+        const drawSketchBendR = this.tuning.armBend + (6.5 + 2.5 * behindBoardT) * this.idleActivityBlend;
+        const crayonAng =
+          drawCycle.phase === 'look'
+            ? -0.34
+            : -0.30 + Math.sin(now * 0.038) * 0.24;
+
+        this.drawChubbyPinkArm(
+          ctx,
+          shR.x,
+          shR.y,
+          this.rightHand.x,
+          this.rightHand.y,
+          'right',
+          this.rightHand.squash,
+          maxReachR,
+          drawSketchBendR,
+          'sleeve_and_cuff',
+        );
+        this.drawCrayon(
+          ctx,
+          this.rightHand.x,
+          this.rightHand.y,
+          crayonAng,
+          this.idleActivityBlend,
+          behindBoardT * 13,
+        );
+        drawnR = this.drawChubbyPinkArm(
+          ctx,
+          shR.x,
+          shR.y,
+          this.rightHand.x,
+          this.rightHand.y,
+          'right',
+          this.rightHand.squash,
+          maxReachR,
+          drawSketchBendR,
+          'hand',
+        );
+        this.drawChubbyPinkArm(
+          ctx,
+          shL.x,
+          shL.y,
+          this.leftHand.x,
+          this.leftHand.y,
+          'left',
+          this.leftHand.squash,
+          maxReachL,
+          drawHoldBendL,
+          'sleeve',
+        );
+
+        drawHalfOverlay(-1, 1, 0);
+        drawHalfOverlay(1, 1, 0);
+
         this.drawPortraitBoard(
           ctx,
           boardCenter.x,
@@ -3411,9 +3635,84 @@ export class FeiFeiRenderer {
           drawCycle,
           this.idleActivityBlend,
         );
-      }
 
-      // Baby milk bottle sits right in front of FeiFei's chest/mouth so BOTH chibi hands hug its left & right walls!
+        drawnL = this.drawChubbyPinkArm(
+          ctx,
+          shL.x,
+          shL.y,
+          this.leftHand.x,
+          this.leftHand.y,
+          'left',
+          this.leftHand.squash,
+          maxReachL,
+          drawHoldBendL,
+          'cuff_and_hand',
+        );
+      } else {
+        this.drawChubbyPinkArm(
+          ctx,
+          shL.x,
+          shL.y,
+          this.leftHand.x,
+          this.leftHand.y,
+          'left',
+          this.leftHand.squash,
+          maxReachL,
+          drawHoldBendL,
+          'sleeve',
+        );
+        this.drawChubbyPinkArm(
+          ctx,
+          shR.x,
+          shR.y,
+          this.rightHand.x,
+          this.rightHand.y,
+          'right',
+          this.rightHand.squash,
+          maxReachR,
+          drawHoldBendR,
+          'sleeve',
+        );
+
+        drawHalfOverlay(-1, 1, 0);
+        drawHalfOverlay(1, 1, 0);
+
+        this.drawPortraitBoard(
+          ctx,
+          boardCenter.x,
+          boardCenter.y,
+          now,
+          drawCycle,
+          this.idleActivityBlend,
+        );
+
+        drawnL = this.drawChubbyPinkArm(
+          ctx,
+          shL.x,
+          shL.y,
+          this.leftHand.x,
+          this.leftHand.y,
+          'left',
+          this.leftHand.squash,
+          maxReachL,
+          drawHoldBendL,
+          'cuff_and_hand',
+        );
+        drawnR = this.drawChubbyPinkArm(
+          ctx,
+          shR.x,
+          shR.y,
+          this.rightHand.x,
+          this.rightHand.y,
+          'right',
+          this.rightHand.squash,
+          maxReachR,
+          drawHoldBendR,
+          'cuff_and_hand',
+        );
+      }
+    } else {
+      // Baby milk bottle sits right in front of FeiFei's chest/mouth so BOTH bent chibi arms cradle its sides!
       if (this.visualIdleActivity === 'milk' && milkCycle && milkPose && this.idleActivityBlend > 0.02 && !layout.privacyMode) {
         this.drawMilkBottle(ctx, milkPose, milkCycle, now, this.idleActivityBlend);
       }
@@ -3427,6 +3726,7 @@ export class FeiFeiRenderer {
         'left',
         this.leftHand.squash,
         maxReachL,
+        milkBendOverride,
       );
 
       // Strawberry swirl lollipop emerges from right hand toward mouth (drawn right before right hand!)
@@ -3451,7 +3751,37 @@ export class FeiFeiRenderer {
         'right',
         this.rightHand.squash,
         maxReachR,
+        milkBendOverride ?? lollipopRightBendOverride,
       );
+    }
+
+    // Per-arm depth-aware shoulder lace ruffle overlay (non-draw modes; draw already layered both ruffles cleanly before board):
+    // - Outward/downward arms (typing, mouse, idle, happy): full hand-drawn ruffle drapes over the sleeve root.
+    // - Inward chest-crossing arms (milk, lollipop, sleep): smoothly yield the lower/inner ruffle so forearms &
+    //   cuffs sit cleanly in front of the dress, keeping only the crisp upper-outer shoulder crest!
+    // - Upward face-covering arms (privacy): fade the cap too so sleeves never clip while covering her eyes.
+    if (!isDrawActive && hasShoulderOverlays) {
+      const cosT = Math.cos(this.bodyTilt);
+      const sinT = Math.sin(this.bodyTilt);
+      const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+      const computeArmOverlap = (side: -1 | 1, sx: number, sy: number, px: number, py: number) => {
+        const wdx = px - sx;
+        const wdy = py - sy;
+        const localDx = wdx * cosT + wdy * sinT;
+        const localDy = -wdx * sinT + wdy * cosT;
+        const inward = side === -1 ? localDx : -localDx;
+        const inwardBlend = clamp01((inward + 3) / 10);
+        const upFront = clamp01((-localDy - 8) / 14) * inwardBlend;
+        return {
+          fullAlpha: 1 - inwardBlend,
+          capAlpha: inwardBlend * (1 - upFront),
+        };
+      };
+      const leftOv = computeArmOverlap(-1, shL.x, shL.y, drawnL.px, drawnL.py);
+      const rightOv = computeArmOverlap(1, shR.x, shR.y, drawnR.px, drawnR.py);
+
+      drawHalfOverlay(-1, leftOv.fullAlpha, leftOv.capAlpha);
+      drawHalfOverlay(1, rightOv.fullAlpha, rightOv.capAlpha);
     }
 
     if (this.tuning.showPivotGizmo) {
@@ -3534,6 +3864,7 @@ export class FeiFeiRenderer {
     hy: number,
     angle: number,
     blend: number,
+    reachBoost = 0,
   ): void {
     ctx.save();
     ctx.globalAlpha = blend;
@@ -3542,25 +3873,26 @@ export class FeiFeiRenderer {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Crayon body (warm strawberry pink/red barrel with cream wrapper stripes)
+    const topY = -24 - reachBoost;
+    // Crayon body (extends smoothly down into the hand even when raised behind the drawing board)
     ctx.fillStyle = '#ff7b9c';
     ctx.strokeStyle = '#6d473d';
     ctx.lineWidth = 1.9;
     ctx.beginPath();
-    ctx.roundRect(-3.6, -24, 7.2, 26, 2.2);
+    ctx.roundRect(-3.6, topY, 7.2, 26 + reachBoost, 2.2);
     ctx.fill();
     ctx.stroke();
 
     // Cream paper wrapper band
     ctx.fillStyle = '#fff7ef';
-    ctx.fillRect(-2.7, -14, 5.4, 9);
+    ctx.fillRect(-2.7, topY + 10, 5.4, 9);
     ctx.strokeStyle = '#6d473d';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(-3.4, -14);
-    ctx.lineTo(3.4, -14);
-    ctx.moveTo(-3.4, -5);
-    ctx.lineTo(3.4, -5);
+    ctx.moveTo(-3.4, topY + 10);
+    ctx.lineTo(3.4, topY + 10);
+    ctx.moveTo(-3.4, topY + 19);
+    ctx.lineTo(3.4, topY + 19);
     ctx.stroke();
 
     // Pointed wax crayon tip
@@ -3568,9 +3900,9 @@ export class FeiFeiRenderer {
     ctx.strokeStyle = '#6d473d';
     ctx.lineWidth = 1.7;
     ctx.beginPath();
-    ctx.moveTo(-3.4, -24);
-    ctx.lineTo(0, -31.5);
-    ctx.lineTo(3.4, -24);
+    ctx.moveTo(-3.4, topY);
+    ctx.lineTo(0, topY - 7.5);
+    ctx.lineTo(3.4, topY);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -4062,17 +4394,17 @@ export class FeiFeiRenderer {
     const beatDir = cycle.suckBeatIdx >= 0 ? (cycle.suckBeatIdx % 2 === 0 ? 1 : -1) : 0;
     const sway = Math.sin(now * 0.0044);
 
-    // Keep nipple tip locked tightly onto FeiFei's lips during active sucking; sway gently when lowered
+    // Keep nipple tip nestled snugly inside FeiFei's pursed lips during active sucking; lower smoothly to savor
     const tipX = mouthW.x + sway * 1.6 * bs * (1 - lift * 0.85);
-    const tipY = mouthW.y + 1.2 * bs + lowerY + suckLift + dropY;
-    const happyRock = sway * 0.075 + beatDir * cycle.suckPulse * 0.055;
-    const angle = this.bodyTilt * 0.95 + happyRock * (0.55 + 0.45 * lift) + (1 - lift) * -0.14;
+    const tipY = mouthW.y - 2.4 * bs + lowerY + suckLift + dropY;
+    const happyRock = sway * 0.085 + beatDir * cycle.suckPulse * 0.06;
+    const angle = this.bodyTilt * 0.95 + happyRock * (0.60 + 0.40 * lift) + (1 - lift) * -0.14;
 
     const sc = bs * (0.74 + 0.26 * blend);
     const c = Math.cos(angle);
     const s = Math.sin(angle);
-    const gripOffX = (16.0 + (this.tuning.handScale - 1) * 3.0) * sc;
-    const gripOffY = 47.0 * sc;
+    const gripOffX = (15.5 + (this.tuning.handScale - 1) * 2.8) * sc;
+    const gripOffY = 42.5 * sc;
 
     return {
       tipX,
@@ -4103,15 +4435,14 @@ export class FeiFeiRenderer {
     const sqY = 1 + sp * 0.022;
 
     const traceBottleBody = () => {
+      // Plump, rounded kawaii storybook baby-bottle silhouette (chubbier & softer than a tall cylinder)
       ctx.beginPath();
-      ctx.moveTo(-11.2, 20.0);
-      ctx.bezierCurveTo(-15.2, 22.0, -16.8, 26.2, -16.8, 31.0);
-      ctx.lineTo(-16.8, 55.0);
-      ctx.quadraticCurveTo(-16.8, 65.5, -6.5, 65.5);
-      ctx.lineTo(6.5, 65.5);
-      ctx.quadraticCurveTo(16.8, 65.5, 16.8, 55.0);
-      ctx.lineTo(16.8, 31.0);
-      ctx.bezierCurveTo(16.8, 26.2, 15.2, 22.0, 11.2, 20.0);
+      ctx.moveTo(-10.8, 19.6);
+      ctx.bezierCurveTo(-15.5, 22.0, -17.6, 27.5, -17.4, 35.5);
+      ctx.bezierCurveTo(-17.2, 47.0, -15.4, 57.5, -6.2, 57.8);
+      ctx.lineTo(6.2, 57.8);
+      ctx.bezierCurveTo(15.4, 57.5, 17.2, 47.0, 17.4, 35.5);
+      ctx.bezierCurveTo(17.6, 27.5, 15.5, 22.0, 10.8, 19.6);
       ctx.closePath();
     };
 
@@ -4124,9 +4455,9 @@ export class FeiFeiRenderer {
     ctx.lineJoin = 'round';
 
     // 1) Soft cast shadow onto FeiFei's pink pinafore dress
-    ctx.fillStyle = 'rgba(109, 71, 61, 0.14)';
+    ctx.fillStyle = 'rgba(109, 71, 61, 0.13)';
     ctx.beginPath();
-    ctx.ellipse(1.5, 45.5, 17.5, 22.0, 0, 0, Math.PI * 2);
+    ctx.ellipse(1.2, 41.5, 17.6, 18.8, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // 2) Warm translucent honey-cream silicone nipple (nestled into lips when sucking!)
@@ -4178,18 +4509,18 @@ export class FeiFeiRenderer {
           : cycle.phase === 'savor'
             ? 2.8 * (1 - (cycle.cycleU - 0.80) / 0.20)
             : 0;
-    const milkBaseY = 31.8 + drainOff - sp * 1.1;
+    const milkBaseY = 29.8 + drainOff - sp * 1.0;
     const sloshSlope = -pose.angle * 10.5;
     const waveAmp = 1.2 + sp * 1.8;
     const wavePhase = now * 0.011;
 
-    const milkGrad = ctx.createLinearGradient(0, milkBaseY - 4, 0, 66);
+    const milkGrad = ctx.createLinearGradient(0, milkBaseY - 4, 0, 59);
     milkGrad.addColorStop(0, '#fffef9');
     milkGrad.addColorStop(0.45, '#fdf7ea');
     milkGrad.addColorStop(1, '#f4e6cc');
     ctx.fillStyle = milkGrad;
     ctx.beginPath();
-    ctx.moveTo(-20, 68);
+    ctx.moveTo(-20, 60);
     ctx.lineTo(-20, milkBaseY - sloshSlope);
     ctx.bezierCurveTo(
       -9,
@@ -4199,13 +4530,13 @@ export class FeiFeiRenderer {
       20,
       milkBaseY + sloshSlope,
     );
-    ctx.lineTo(20, 68);
+    ctx.lineTo(20, 60);
     ctx.closePath();
     ctx.fill();
 
     // Frothy white milk meniscus highlight ribbon along surface
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(-18, milkBaseY - sloshSlope + 0.6);
     ctx.bezierCurveTo(
@@ -4221,14 +4552,14 @@ export class FeiFeiRenderer {
     // Animated rising suction bubbles inside the milk (extra lively during "嘬嘬嘬"!)
     const bubbleSpeed = cycle.sucking ? 0.00145 : 0.00055;
     const bubbles: ReadonlyArray<{ x: number; phase: number; r: number }> = [
-      { x: -5.5, phase: 0.0, r: 2.2 },
-      { x: 4.8, phase: 0.27, r: 1.75 },
-      { x: -1.0, phase: 0.54, r: 2.5 },
-      { x: 6.2, phase: 0.78, r: 1.55 },
+      { x: -5.5, phase: 0.0, r: 2.1 },
+      { x: 4.8, phase: 0.27, r: 1.7 },
+      { x: -1.0, phase: 0.54, r: 2.3 },
+      { x: 6.2, phase: 0.78, r: 1.5 },
     ];
     for (const b of bubbles) {
       const bu = (now * bubbleSpeed + b.phase) % 1;
-      const by = 62.5 - bu * (62.5 - (milkBaseY + 2.5));
+      const by = 54.8 - bu * (54.8 - (milkBaseY + 2.5));
       const bx = b.x + Math.sin(bu * Math.PI * 3 + b.phase * 10) * 1.6;
       const bAlpha =
         Math.min(1, bu * 4.5) *
@@ -4245,30 +4576,30 @@ export class FeiFeiRenderer {
     ctx.restore();
 
     // 5) Crisp warm-brown ink bottle outline
-    ctx.strokeStyle = '#6d473d';
-    ctx.lineWidth = 2.15;
+    ctx.strokeStyle = '#754e43';
+    ctx.lineWidth = 1.95;
     traceBottleBody();
     ctx.stroke();
 
     // 6) Classic baby-bottle ml measurement tick marks on upper-left glass
-    ctx.strokeStyle = 'rgba(116, 156, 186, 0.78)';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = 'rgba(116, 156, 186, 0.76)';
+    ctx.lineWidth = 1.2;
     const ticks: ReadonlyArray<{ y: number; len: number }> = [
-      { y: 27.5, len: 5.0 },
-      { y: 31.8, len: 3.2 },
-      { y: 36.1, len: 5.0 },
-      { y: 40.4, len: 3.2 },
+      { y: 26.5, len: 4.8 },
+      { y: 30.5, len: 3.0 },
+      { y: 34.5, len: 4.8 },
+      { y: 38.5, len: 3.0 },
     ];
     ctx.beginPath();
     for (const tk of ticks) {
-      ctx.moveTo(-13.4, tk.y);
-      ctx.lineTo(-13.4 + tk.len, tk.y);
+      ctx.moveTo(-13.8, tk.y);
+      ctx.lineTo(-13.8 + tk.len, tk.y);
     }
     ctx.stroke();
 
     // 7) Cute sakura-pink heart print right in the clear center window between both hands
     ctx.save();
-    ctx.translate(0.5, 48.0);
+    ctx.translate(0.5, 43.2);
     ctx.fillStyle = '#ff9ebb';
     ctx.strokeStyle = '#6d473d';
     ctx.lineWidth = 1.35;
@@ -4435,7 +4766,12 @@ export class FeiFeiRenderer {
     side: 'left' | 'right',
     squash: number,
     maxLen: number,
+    bendOverride?: number,
+    part: 'full' | 'sleeve' | 'sleeve_and_cuff' | 'cuff_and_hand' | 'hand' = 'full',
   ): { cx: number; cy: number; px: number; py: number } {
+    const drawSleeve = part === 'full' || part === 'sleeve' || part === 'sleeve_and_cuff';
+    const drawCuff = part === 'full' || part === 'sleeve_and_cuff' || part === 'cuff_and_hand';
+    const drawHand = part === 'full' || part === 'cuff_and_hand' || part === 'hand';
     const th = this.tuning.armThickness;
     const hs = this.tuning.handScale;
     const dx = targetX - sx;
@@ -4447,17 +4783,20 @@ export class FeiFeiRenderer {
     const px = sx + ux * len;
     const py = sy + uy * len;
 
-    // Smooth outward normal: left arm bows outward-left (-X), right arm bows outward-right (+X)
+    // Smooth outward normal: left arm bows outward-left/down (-X,+Y), right arm bows outward-right/down (+X,+Y)
     const outSign = side === 'left' ? -1 : 1;
     const n1x = -uy;
     const n1y = ux;
-    const refDot = n1x * (outSign * 0.85) + n1y * 0.52;
+    const refDot = n1x * (outSign * 0.78) + n1y * 0.62;
     const bendDir = Math.tanh(refDot / 0.22);
     const outX = n1x * bendDir;
     const outY = n1y * bendDir;
 
-    // Quadratic Bézier spine S -> C -> P where B(0.5) bows outward by `bendPx`
-    const bendPx = this.tuning.armBend * Math.min(1.18, len / 52);
+    // Quadratic Bézier spine S -> C -> P where B(0.5) bows outward by `bendPx` (forms natural bent elbow!)
+    const bendPx =
+      bendOverride !== undefined
+        ? bendOverride
+        : this.tuning.armBend * Math.min(1.18, len / 52);
     const mx = (sx + px) * 0.5;
     const my = (sy + py) * 0.5;
     const cx = mx + outX * (bendPx * 2.0);
@@ -4479,124 +4818,139 @@ export class FeiFeiRenderer {
       };
     };
 
-    const wristDist = Math.max(10 * Math.min(1, th), len - 9.0 * hs);
-    const tWrist = Math.max(0.32, Math.min(0.92, wristDist / Math.max(1, len)));
-    const startPt = evalSpine(0);
+    // Approximate true curved arc length so lace cuffs hug the wrist cleanly even on tight bent elbows!
+    const polyLen = Math.hypot(cx - sx, cy - sy) + Math.hypot(px - cx, py - cy);
+    const arcLen = len * 0.45 + polyLen * 0.55;
+    const wristDist = Math.max(10 * Math.min(1, th), arcLen - 8.8 * hs);
+    const tWrist = Math.max(0.32, Math.min(0.92, wristDist / Math.max(1, arcLen)));
     const wristPt = evalSpine(tWrist);
     const endPt = evalSpine(1);
 
-    // Exact de Casteljau sub-curve control point on [0, tWrist]
-    const subCx = sx + tWrist * (cx - sx);
-    const subCy = sy + tWrist * (cy - sy);
-
-    const n0x = -startPt.ty;
-    const n0y = startPt.tx;
-    const nwx = -wristPt.ty;
-    const nwy = wristPt.tx;
-    const nSumX = n0x + nwx;
-    const nSumY = n0y + nwy;
-    const nSumLen = Math.max(0.2, Math.hypot(nSumX, nSumY));
-    const ncx = nSumX / nSumLen;
-    const ncy = nSumY / nSumLen;
-    const miter = 1 / Math.max(0.76, 0.5 * nSumLen);
-
-    const rSh = 9.0 * th;
-    const rCuff = 11.6 * th;
-    const rMid = 10.8 * th * miter;
-
+    const rSh = 8.0 * th;
+    const rCuff = 11.4 * th;
     const wx = wristPt.x;
     const wy = wristPt.y;
 
+    // Sample smooth ribbon edges along the curved spine so bent elbows stay plush & completely pinch-free
+    const SEG = 10;
+    const leftEdge: Array<{ x: number; y: number }> = [];
+    const rightEdge: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i <= SEG; i++) {
+      const u = i / SEG;
+      const pt = evalSpine(u * tWrist);
+      const nx = -pt.ty;
+      const ny = pt.tx;
+      const puff = Math.sin(u * Math.PI) * 1.2 * th;
+      const rad = rSh + (rCuff - rSh) * u + puff;
+      leftEdge.push({ x: pt.x + nx * rad, y: pt.y + ny * rad });
+      rightEdge.push({ x: pt.x - nx * rad, y: pt.y - ny * rad });
+    }
+
     ctx.save();
-    const grad = ctx.createLinearGradient(sx, sy, wx, wy);
-    grad.addColorStop(0, '#f4b5c2');
-    grad.addColorStop(0.60, '#fad0d8');
-    grad.addColorStop(1, '#f2adbc');
+    if (drawSleeve) {
+      const grad = ctx.createLinearGradient(sx, sy, wx, wy);
+      grad.addColorStop(0, '#e398ab');
+      grad.addColorStop(0.18, '#f4b5c2');
+      grad.addColorStop(0.62, '#fad0d8');
+      grad.addColorStop(1, '#f2adbc');
 
-    ctx.beginPath();
-    ctx.moveTo(sx + n0x * rSh, sy + n0y * rSh);
-    ctx.quadraticCurveTo(subCx + ncx * rMid, subCy + ncy * rMid, wx + nwx * rCuff, wy + nwy * rCuff);
-    ctx.lineTo(wx - nwx * rCuff, wy - nwy * rCuff);
-    ctx.quadraticCurveTo(subCx - ncx * rMid, subCy - ncy * rMid, sx - n0x * rSh, sy - n0y * rSh);
-    ctx.closePath();
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(sx, sy, rSh, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = '#6d473d';
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(sx + n0x * rSh, sy + n0y * rSh);
-    ctx.quadraticCurveTo(subCx + ncx * rMid, subCy + ncy * rMid, wx + nwx * rCuff, wy + nwy * rCuff);
-    ctx.moveTo(sx - n0x * rSh, sy - n0y * rSh);
-    ctx.quadraticCurveTo(subCx - ncx * rMid, subCy - ncy * rMid, wx - nwx * rCuff, wy - nwy * rCuff);
-    ctx.stroke();
-
-    // Delicate white lace ribbon line & pearl dot just above the cuff (follows curved sleeve tangent)
-    const trimDist = Math.max(6, wristDist - 5.5 * th);
-    const tTrim = Math.max(0.20, Math.min(tWrist - 0.04, trimDist / Math.max(1, len)));
-    const trimPt = evalSpine(tTrim);
-    ctx.save();
-    ctx.translate(trimPt.x, trimPt.y);
-    ctx.rotate(trimPt.ang + Math.PI / 2);
-    ctx.strokeStyle = 'rgba(255, 248, 245, 0.90)';
-    ctx.lineWidth = 1.6 * Math.sqrt(th);
-    ctx.beginPath();
-    ctx.moveTo(-rCuff + 2.2 * th, 0);
-    ctx.lineTo(rCuff - 2.2 * th, 0);
-    ctx.stroke();
-    ctx.fillStyle = '#fff9f5';
-    ctx.beginPath();
-    ctx.arc(0, 0, 1.5 * th, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // 5-scallop cream-white lace cuff aligned with wrist curve tangent
-    ctx.save();
-    ctx.translate(wx, wy);
-    ctx.rotate(wristPt.ang + Math.PI / 2);
-    ctx.fillStyle = '#fff9f5';
-    ctx.strokeStyle = '#6d473d';
-    ctx.lineWidth = 1.75;
-    for (let i = -2; i <= 2; i++) {
       ctx.beginPath();
-      ctx.arc(i * 4.3 * th, 0, 4.6 * th, 0, Math.PI * 2);
+      ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
+      for (let i = 1; i <= SEG; i++) {
+        ctx.lineTo(leftEdge[i].x, leftEdge[i].y);
+      }
+      for (let i = SEG; i >= 0; i--) {
+        ctx.lineTo(rightEdge[i].x, rightEdge[i].y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(sx, sy, rSh, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#6d473d';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
+      for (let i = 1; i <= SEG; i++) {
+        ctx.lineTo(leftEdge[i].x, leftEdge[i].y);
+      }
+      ctx.moveTo(rightEdge[0].x, rightEdge[0].y);
+      for (let i = 1; i <= SEG; i++) {
+        ctx.lineTo(rightEdge[i].x, rightEdge[i].y);
+      }
+      ctx.stroke();
+
+      // Delicate white lace ribbon line & pearl dot just above the cuff (follows curved sleeve tangent)
+      const trimDist = Math.max(6, wristDist - 5.5 * th);
+      const tTrim = Math.max(0.20, Math.min(tWrist - 0.04, trimDist / Math.max(1, arcLen)));
+      const trimPt = evalSpine(tTrim);
+      ctx.save();
+      ctx.translate(trimPt.x, trimPt.y);
+      ctx.rotate(trimPt.ang + Math.PI / 2);
+      ctx.strokeStyle = 'rgba(255, 248, 245, 0.90)';
+      ctx.lineWidth = 1.6 * Math.sqrt(th);
+      ctx.beginPath();
+      ctx.moveTo(-rCuff + 2.2 * th, 0);
+      ctx.lineTo(rCuff - 2.2 * th, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#fff9f5';
+      ctx.beginPath();
+      ctx.arc(0, 0, 1.5 * th, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (drawCuff) {
+      // 5-scallop cream-white lace cuff aligned with wrist curve tangent
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.rotate(wristPt.ang + Math.PI / 2);
+      ctx.fillStyle = '#fff9f5';
+      ctx.strokeStyle = '#6d473d';
+      ctx.lineWidth = 1.75;
+      for (let i = -2; i <= 2; i++) {
+        ctx.beginPath();
+        ctx.arc(i * 4.3 * th, 0, 4.6 * th, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.ellipse(0, -0.5 * th, 9.8 * th, 3.5 * th, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (drawHand) {
+      // Pure round chibi hand aligned with end tangent
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(endPt.ang);
+      ctx.fillStyle = '#fee2d0';
+      ctx.strokeStyle = '#6d473d';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.ellipse(
+        0,
+        0,
+        8.4 * hs * (1 + squash * 0.14),
+        8.2 * hs * (1 - squash * 0.10),
+        0,
+        0,
+        Math.PI * 2,
+      );
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.beginPath();
+      ctx.arc(-2.2 * hs, -2.2 * hs, 2.3 * hs, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
-    ctx.beginPath();
-    ctx.ellipse(0, -0.5 * th, 9.8 * th, 3.5 * th, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-
-    // Pure round chibi hand aligned with end tangent
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(endPt.ang);
-    ctx.fillStyle = '#fee2d0';
-    ctx.strokeStyle = '#6d473d';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.ellipse(
-      0,
-      0,
-      8.4 * hs * (1 + squash * 0.14),
-      8.2 * hs * (1 - squash * 0.10),
-      0,
-      0,
-      Math.PI * 2,
-    );
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-    ctx.beginPath();
-    ctx.arc(-2.2 * hs, -2.2 * hs, 2.3 * hs, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
     ctx.restore();
 
     return { cx, cy, px, py };

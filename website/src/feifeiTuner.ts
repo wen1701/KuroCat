@@ -133,7 +133,7 @@ export function initFeiFeiTuner(options: {
   const btnGizmo = mkActionBtn('btn-feifei-gizmo', '🎯 轴心辅助点', '在肩膀轴心与手部中心叠加十字辅助线');
   const btnCopy = mkActionBtn('btn-feifei-copy', '📋 复制参数', '复制当前调好的 JSON 参数');
   const btnReset = mkActionBtn('btn-feifei-reset', '↺ 重置', '恢复全部默认参数与自动状态');
-  const btnCollapse = mkActionBtn('btn-feifei-collapse', '展开 ▾', '收起或展开调参滑块');
+  const btnCollapse = mkActionBtn('btn-feifei-collapse', '⚙️ 轴心/调参 ▾', '展开或收起轴心、手臂长度、弯度等 16 项调参滑块');
   actions.append(btnFaceStudio, btnGizmo, btnCopy, btnReset, btnCollapse);
   bar.append(titleWrap, actions);
 
@@ -801,7 +801,12 @@ export function initFeiFeiTuner(options: {
   // Utility action buttons
   btnGizmo.addEventListener('click', () => {
     const cur = engine.getFeiFeiTuning();
-    engine.setFeiFeiTuning({ showPivotGizmo: !cur.showPivotGizmo });
+    const nextGizmo = !cur.showPivotGizmo;
+    engine.setFeiFeiTuning({ showPivotGizmo: nextGizmo });
+    if (nextGizmo && panel.classList.contains('collapsed')) {
+      panel.classList.remove('collapsed');
+      btnCollapse.textContent = '⚙️ 收起调参 ▴';
+    }
     syncControls();
   });
 
@@ -826,7 +831,7 @@ export function initFeiFeiTuner(options: {
 
   btnCollapse.addEventListener('click', () => {
     const collapsed = panel.classList.toggle('collapsed');
-    btnCollapse.textContent = collapsed ? '展开 ▾' : '收起 ▴';
+    btnCollapse.textContent = collapsed ? '⚙️ 轴心/调参 ▾' : '⚙️ 收起调参 ▴';
   });
 
   window.setInterval(syncMoodBadge, 240);
