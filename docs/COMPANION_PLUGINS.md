@@ -1,53 +1,54 @@
-# KuroCat Local 2D Companion Plugin Specification (Schema v1)
+# KuroCat 本地 2D 伴侣插件规范（Schema v1）
 
-KuroCat supports optional, **opt-in** local 2D companion plugins so community creators can build rich custom 2D desktop companions (sprites, procedural canvas animation, custom idle behaviors, expressions) without recompiling the native Rust/Tauri binary.
+KuroCat 支持**可选开启（默认关闭）**的本地 2D 伴侣插件机制，方便社区创作者在不重新编译 Rust / Tauri 原生安装包的前提下，制作并热重载包含独立立绘、程序化 Canvas 动画、自定义表情与待机动作的 2D 桌面伴侣。
 
-Built-in **BigFish (`dafeiyu`)** and external 2D companion plugins share the exact same `CompanionRenderer` interface in `src/companionPlugin.ts`.
-
----
-
-## 1. Security Model & Trust Boundary
-
-Because a 2D companion plugin runs local JavaScript inside the WebView canvas loop, KuroCat enforces strict boundaries:
-
-1. **Disabled by default**: `companionPluginsEnabled` defaults to `false`. Until the user explicitly turns on **Local Companion Plugins** in the Settings panel or system tray, KuroCat does not scan `companions/` and rejects all plugin asset requests with `403 Forbidden`.
-2. **Local user-installed files only**: Plugins are only loaded from the user's local `companions/` directory. Remote URLs are never fetched.
-3. **MCP isolation**:
-   - The built-in MCP server (`cats.json`) can **never** write/modify plugin files, inject `kind`/`plugin` fields into `cats.json`, override an installed plugin ID, or flip `companionPluginsEnabled`.
-4. **Filesystem sandboxing**:
-   - Plugin IDs must match `^[a-z0-9][a-z0-9_-]{0,35}$` and cannot collide with built-in skin IDs (`black`, `ragdoll`, `orange-tabby`, `calico`, `tuxedo`, `siamese`, `dafeiyu`).
-   - All asset/entry paths are sanitized and canonicalized (`fs::canonicalize`) and verified to stay strictly within the plugin directory (`..`, backslashes, hidden `.` segments, and escaping symlinks are rejected).
-   - Files are capped at 16 MB; `manifest.json` is capped at 256 KB.
-5. **Failure isolation**: If an external plugin fails to load or throws during `update`/`render`, KuroCat logs the error and degrades/falls back cleanly to the default black cat without freezing the host loop.
+内置角色 **大肥鱼（`dafeiyu`）** 与外部 2D 伴侣插件共用 `src/companionPlugin.ts` 中的同一套 `CompanionRenderer` 接口。
 
 ---
 
-## 2. Plugin Directory Layout
+## 1. 安全模型与信任边界
 
-Place each companion plugin in a subfolder under KuroCat's `companions/` data directory:
+由于 2D 伴侣插件会在 WebView 的 Canvas 渲染循环中运行本地 JavaScript，宿主强制执行以下安全边界：
 
-- **macOS**: `~/Library/Application Support/kuro-cat-pet/companions/<plugin-id>/`
-- **Windows**: `%APPDATA%\kuro-cat-pet\companions\<plugin-id>\`
-- **Linux**: `~/.config/kuro-cat-pet/companions/<plugin-id>\`
-- **Dev override**: Set `KUROCAT_COMPANIONS_DIR=/path/to/companions`
+1. **默认关闭**：`companionPluginsEnabled` 默认为 `false`。在用户在控制面板或系统托盘手动开启 **「本地伴侣插件」** 之前，KuroCat 不会扫描 `companions/` 目录，且所有插件资源请求统一返回 `403 Forbidden`。
+2. **仅限本机用户目录**：只从本机 `companions/` 目录加载，不拉取任何远程 URL。
+3. **与 MCP / `cats.json` 严格隔离**：
+   - 内置 MCP 服务无法写入或修改插件脚本，也无法修改 `companionPluginsEnabled` 开关；
+   - `cats.json` 读取与校验会剥离 `kind` / `capabilities` / `plugin` 字段，且禁止覆盖已安装的伴侣插件 ID。
+4. **文件系统防穿越校验**：
+   - 插件 ID 仅允许 `^[a-z0-9][a-z0-9_-]{0,35}$`，且禁止与内置皮肤 ID（`black`、`ragdoll`、`orange-tabby`、`calico`、`tuxedo`、`siamese`、`dafeiyu`）冲突；
+   - 所有入口与资源路径都会经过净化与 `fs::canonicalize` 规范化，严格限制在插件自身目录内（拦截 `..`、反斜杠、`.` 隐藏路径段及指向目录外的软链接）；
+   - 单文件大小上限 16 MB，`manifest.json` 上限 256 KB。
+5. **故障隔离与降级**：插件加载失败或运行期抛出异常时，宿主会记录错误并自动降级回默认小黑猫，不阻塞主渲染循环。
+
+---
+
+## 2. 插件目录位置与结构
+
+将插件包放在 KuroCat 数据目录下的 `companions/` 文件夹中：
+
+- **macOS**：`~/Library/Application Support/kuro-cat-pet/companions/<plugin-id>/`
+- **Windows**：`%APPDATA%\kuro-cat-pet\companions\<plugin-id>\`
+- **Linux**：`~/.config/kuro-cat-pet/companions/<plugin-id>/`
+- **开发调试覆盖**：可通过环境变量 `KUROCAT_COMPANIONS_DIR=/path/to/companions` 指定目录
 
 ```text
 companions/my-companion/
-├── manifest.json       # Required metadata & capabilities (schemaVersion: 1)
-├── renderer.mjs        # Required ES module exporting createCompanion(ctx)
-└── assets/             # Optional images/audio loaded via ctx.loadAssetBlobUrl()
+├── manifest.json       # 必填：插件清单与能力声明（schemaVersion: 1）
+├── renderer.mjs        # 必填：导出 createCompanion(ctx) 的 ES Module
+└── assets/             # 可选：图片/音频素材，通过 ctx.loadAssetBlobUrl() 读取
     └── idle.png
 ```
 
 ---
 
-## 3. `manifest.json` Schema (`schemaVersion: 1`)
+## 3. `manifest.json` 清单规范（`schemaVersion: 1`）
 
 ```json
 {
   "schemaVersion": 1,
   "id": "my-companion",
-  "name": "My Companion",
+  "name": "我的伴侣",
   "localizedNames": {
     "zh-CN": "我的伴侣",
     "en-US": "My Companion",
@@ -56,7 +57,7 @@ companions/my-companion/
   "emoji": "✨",
   "version": "1.0.0",
   "author": "Author Name",
-  "description": "Custom 2D companion plugin",
+  "description": "自定义 2D 桌面伴侣插件",
   "kind": "companion-2d",
   "entry": "renderer.mjs",
   "furColor": "#f6b6c4",
@@ -75,27 +76,27 @@ companions/my-companion/
 }
 ```
 
-| Field | Required | Description |
+| 字段 | 必填 | 说明 |
 | :--- | :---: | :--- |
-| `schemaVersion` | Yes | Must be `1`. |
-| `id` | Yes | Lowercase slug `[a-z0-9][a-z0-9_-]{0,35}`, must not collide with built-in IDs. |
-| `name` | Yes | Default display name (max 40 chars). |
-| `localizedNames` | No | Optional BCP-47 map (`zh-CN`, `en-US`, `ja-JP`, `ko-KR`, etc.) used in menu & tray. |
-| `emoji` | No | Optional emoji prefix shown in skin selector & tray. |
-| `kind` | No | Defaults to `"companion-2d"` (only supported kind in schema v1). |
-| `entry` | Yes | Relative `.mjs` / `.js` path inside the plugin directory. |
-| `accentColor` / `accentSideColor` | No | CSS colors used to tint pressed keycaps & mouse click badges. |
-| `capabilities` | No | Declares cat-only features (all default to `false` for 2D companions). |
+| `schemaVersion` | 是 | 固定为 `1`。 |
+| `id` | 是 | 小写规范标识 `[a-z0-9][a-z0-9_-]{0,35}`，不能与内置皮肤 ID 冲突。 |
+| `name` | 是 | 默认显示名称（最多 40 字符）。 |
+| `localizedNames` | 否 | 按语言码（`zh-CN`、`en-US`、`ja-JP` 等）提供的本地化名称，菜单与托盘会自动匹配。 |
+| `emoji` | 否 | 角色列表与托盘前显示的 Emoji 图标。 |
+| `kind` | 否 | 默认 `"companion-2d"`（Schema v1 仅支持 2D 伴侣）。 |
+| `entry` | 是 | 插件目录内的相对 `.mjs` / `.js` 入口文件路径。 |
+| `accentColor` / `accentSideColor` | 否 | 按下键帽与鼠标点击高亮的主题配色。 |
+| `capabilities` | 否 | 声明猫咪专属能力开关（2D 伴侣默认全为 `false`）。 |
 
 ---
 
-## 4. ES Module Entry Contract (`renderer.mjs`)
+## 4. ES Module 入口协议（`renderer.mjs`）
 
-The entry module must export `createCompanion(ctx)` (named or default export), returning a `CompanionRenderer` (sync or `Promise`):
+入口模块需导出 `createCompanion(ctx)`（命名导出或默认导出均可），同步或异步返回符合 `CompanionRenderer` 接口的实例：
 
 ```js
 export async function createCompanion(ctx) {
-  // Prefer loadAssetBlobUrl() when drawing sprites onto offscreen canvases with getImageData()
+  // 若需在离屏 Canvas 上调用 getImageData() 提取像素，请优先使用 loadAssetBlobUrl()
   const idleUrl = await ctx.loadAssetBlobUrl('assets/idle.png');
   const img = new Image();
   img.crossOrigin = 'anonymous';
@@ -113,23 +114,23 @@ export async function createCompanion(ctx) {
     onKeyUp(vk) {},
     update(dt, now, layout) {},
     renderBody(ctx2d, now, layout, peekAmount) {
-      // Layer 1: drawn BEHIND the keyboard and mouse
+      // Layer 1：绘制在键盘与鼠标后方（身体立绘、表情、后层衣服等）
     },
     renderForeground(ctx2d, dt, now, layout) {
-      // Layer 3: drawn IN FRONT OF the keyboard and mouse (arms, hands, props)
+      // Layer 3：绘制在键盘与鼠标前方（手臂、袖子、花边、道具与粒子等）
     },
-    // Optional hooks:
-    // renderEdgePeekHands(ctx2d, edgeX, midY, isLeft, peekP, now) {}
-    // getDesiredFrameMs(now) { return 33; }
-    // getActiveMoodInfo(privacyMode, petEnergy) { ... }
-    // triggerSleepDemo() {}
-    // dispose() {}
+    // 可选扩展钩子：
+    // renderEdgePeekHands(ctx2d, edgeX, midY, isLeft, peekP, now) {} // Layer 4：贴边偷看小手
+    // getDesiredFrameMs(now) { return 33; }                          // 动态帧率调度
+    // getActiveMoodInfo(privacyMode, petEnergy) { ... }              // 当前状态文案
+    // triggerSleepDemo() {}                                          // 触发打瞌睡演示
+    // dispose() {}                                                   // 卸载清理
   };
 }
 ```
 
-### Asset Serving & OBS Support
+### 资源供给与热重载机制
 
-- **Desktop Tauri WebView**: Served via custom URI scheme `kuro-plugin://localhost/<id>/<path>` (Windows: `http://kuro-plugin.localhost/<id>/<path>`) with IPC fallback (`read_companion_plugin_file`), keeping zero open TCP ports when OBS is disabled.
-- **OBS Transparent Browser Source**: Served via `http://127.0.0.1:<obsPort>/obs/plugins/<id>/<path>` using the exact same Rust security validation.
-- **Live Hot-Reload**: KuroCat computes a content revision from `manifest.json` and `entry`; updating `renderer.mjs` triggers automatic reload in both the desktop window and OBS without restarting KuroCat.
+- **桌面端 WebView**：通过自定义协议 `kuro-plugin://localhost/<id>/<path>`（Windows 为 `http://kuro-plugin.localhost/<id>/<path>`）提供静态文件，并附带 `read_companion_plugin_file` IPC 兜底；未开启 OBS 时**零开放 TCP 端口**。
+- **OBS 透明直播源**：通过 `http://127.0.0.1:<obsPort>/obs/plugins/<id>/<path>` 复用同一套安全文件读取逻辑，桌面与 OBS 行为一致。
+- **实时热重载**：宿主监听 `manifest.json` 与入口脚本指纹变化，重新打包 `renderer.mjs` 后桌面与 OBS 会自动热更新，无需重启 KuroCat。
