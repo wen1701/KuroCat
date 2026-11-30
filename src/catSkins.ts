@@ -46,11 +46,33 @@ export interface CatContourResolved {
   bodyChubbiness: number;
 }
 
+export interface SkinCapabilities {
+  render3d?: boolean;
+  collar?: boolean;
+  nameTag?: boolean;
+  treat?: boolean;
+  headphones?: boolean;
+  tablet?: boolean;
+  gamepad?: boolean;
+}
+
+export interface CompanionPluginMeta {
+  entry: string;
+  version?: string;
+  author?: string;
+  description?: string;
+  revision?: string;
+  localizedNames?: Record<string, string>;
+}
+
 export interface CatSkinConfig {
   id: string;
   name: string;
   emoji?: string;
   builtin?: boolean;
+  kind?: 'cat' | 'companion-2d';
+  capabilities?: SkinCapabilities;
+  plugin?: CompanionPluginMeta;
 
   furColor: string;
   furSecondaryColor?: string;
@@ -358,8 +380,42 @@ export function resolveCustomSkin(raw: CatSkinConfig): ResolvedSkin {
   };
 }
 
-export function isHumanoidSkin(id: string | undefined | null): boolean {
-  return id === 'dafeiyu' || id === 'feifei';
+const registeredCompanionIds = new Set<string>(['dafeiyu']);
+let catalogCompanionIds = new Set<string>(['dafeiyu']);
+
+export function registerCompanionSkinId(id: string): void {
+  const clean = id.trim();
+  if (clean) registeredCompanionIds.add(clean);
+}
+
+export function syncCompanionSkinCatalog(cats: ReadonlyArray<CatSkinConfig>): void {
+  const next = new Set<string>(['dafeiyu']);
+  for (const c of cats) {
+    if (c.kind === 'companion-2d' || Boolean(c.plugin) || c.id === 'dafeiyu') {
+      next.add(c.id);
+    }
+  }
+  catalogCompanionIds = next;
+}
+
+export function isHumanoidSkin(
+  skinOrId: string | CatSkinConfig | undefined | null,
+): boolean {
+  if (!skinOrId) return false;
+  if (typeof skinOrId === 'string') {
+    return (
+      skinOrId === 'dafeiyu' ||
+      catalogCompanionIds.has(skinOrId) ||
+      registeredCompanionIds.has(skinOrId)
+    );
+  }
+  return (
+    skinOrId.kind === 'companion-2d' ||
+    Boolean(skinOrId.plugin) ||
+    skinOrId.id === 'dafeiyu' ||
+    catalogCompanionIds.has(skinOrId.id) ||
+    registeredCompanionIds.has(skinOrId.id)
+  );
 }
 
 export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
@@ -388,19 +444,10 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     name: '大肥鱼',
     emoji: '🐳',
     builtin: true,
+    kind: 'companion-2d',
     furColor: '#2957a4',
     eyeColorTop: '#2563eb',
     accentColor: '#5cc8ff',
     accentSideColor: '#2563eb',
-  },
-  {
-    id: 'feifei',
-    name: '小飞飞',
-    emoji: '✈️',
-    builtin: true,
-    furColor: '#f6b6c4',
-    eyeColorTop: '#4a2f27',
-    accentColor: '#ff9ebb',
-    accentSideColor: '#d96288',
   },
 ];

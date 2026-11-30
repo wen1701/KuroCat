@@ -1,9 +1,4 @@
-import idleUrl from './assets/feifei/feifei_idle.png';
-import blinkUrl from './assets/feifei/feifei_blink.png';
-import shyUrl from './assets/feifei/feifei_shy.png';
-import happyUrl from './assets/feifei/feifei_happy.png';
-import planeUrl from './assets/feifei/feifei_plane.png';
-import type { DaFeiYuLayout } from './dafeiyuRenderer';
+import type { CompanionLayout, CompanionRenderer } from '../../../src/companionPlugin';
 import {
   DEFAULT_CUSTOM_FACE,
   DEFAULT_FACE_STUDIO_CONFIG,
@@ -35,6 +30,16 @@ import {
   type FeiFeiFaceStudioConfig,
   type FeiFeiSavedFacePreset,
 } from './feifeiFaceBuilder';
+
+export interface FeiFeiSpriteUrls {
+  idle: string;
+  blink: string;
+  shy: string;
+  happy: string;
+  plane: string;
+}
+
+type DaFeiYuLayout = CompanionLayout;
 
 function resolveFeiFeiLayoutMetrics(layout: DaFeiYuLayout) {
   const id = layout.keyboardLayout ?? (layout.is108 ? '108' : '65');
@@ -378,7 +383,7 @@ function saveStoredFaceStudioConfig(cfg: FeiFeiFaceStudioConfig): void {
  *    and swoops down to boop keys as a playful "third hand"
  *  - Typing-speed hysteresis mood & watercolor blush + shy hands-covering-eyes password guard
  */
-export class FeiFeiRenderer {
+export class FeiFeiRenderer implements CompanionRenderer {
   private sprites: Record<'idle' | 'blink' | 'shy' | 'happy', HTMLImageElement> | null = null;
   private planeImg: HTMLImageElement | null = null;
   private overlaysReady = false;
@@ -491,7 +496,7 @@ export class FeiFeiRenderer {
   private expressionOverride: FeiFeiExpressionOverride = 'auto';
   private idleActivityOverride: FeiFeiIdleActivityOverride = 'auto';
 
-  constructor() {
+  constructor(private readonly spriteUrls: FeiFeiSpriteUrls) {
     // Sprites are lazy-loaded on first render so non-FeiFei skins never decode 5 PNGs into RAM.
   }
 
@@ -499,15 +504,16 @@ export class FeiFeiRenderer {
     if (!this.sprites) {
       const mk = (src: string) => {
         const img = new Image();
+        img.crossOrigin = 'anonymous';
         img.decoding = 'async';
         img.src = src;
         return img;
       };
       this.sprites = {
-        idle: mk(idleUrl),
-        blink: mk(blinkUrl),
-        shy: mk(shyUrl),
-        happy: mk(happyUrl),
+        idle: mk(this.spriteUrls.idle),
+        blink: mk(this.spriteUrls.blink),
+        shy: mk(this.spriteUrls.shy),
+        happy: mk(this.spriteUrls.happy),
       };
     }
     return this.sprites;
@@ -516,8 +522,9 @@ export class FeiFeiRenderer {
   private ensurePlaneImg(): HTMLImageElement {
     if (!this.planeImg) {
       const img = new Image();
+      img.crossOrigin = 'anonymous';
       img.decoding = 'async';
-      img.src = planeUrl;
+      img.src = this.spriteUrls.plane;
       this.planeImg = img;
     }
     return this.planeImg;

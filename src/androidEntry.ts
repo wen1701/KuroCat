@@ -5,7 +5,7 @@ import { getActiveLocale, setActiveLocale } from './i18n';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './tailKeyTypes';
 import type { GamepadInputState } from './gamepadTypes';
 import { BUILTIN_WEB_CATS } from '../website/src/builtinCats';
-import { isHumanoidSkin } from './catSkins';
+import { isHumanoidSkin, syncCompanionSkinCatalog } from './catSkins';
 import { catAudio } from './audio';
 import {
   getKeyboardLayout,
@@ -91,7 +91,9 @@ let suppressTreatEndSync = false;
 let treatSessionId = 0;
 let previewPettingActive = false;
 let previewTouchStartedInTreat = false;
-let currentSkin = BUILTIN_WEB_CATS[0];
+const BUILTIN_ANDROID_CATS = BUILTIN_WEB_CATS.filter((c) => c.builtin !== false);
+syncCompanionSkinCatalog(BUILTIN_ANDROID_CATS);
+let currentSkin = BUILTIN_ANDROID_CATS[0];
 
 function shouldUseGamepadNow(): boolean {
   if (isHumanoidSkin(currentSkin.id)) return false;
@@ -385,7 +387,7 @@ function applySettings(payload: AndroidSettingsPayload): void {
 
   const prevSkin = currentSkin;
   const breedId = payload.catBreed || lastBreedId || 'black';
-  const skin = BUILTIN_WEB_CATS.find((c) => c.id === breedId) ?? BUILTIN_WEB_CATS[0];
+  const skin = BUILTIN_ANDROID_CATS.find((c) => c.id === breedId) ?? BUILTIN_ANDROID_CATS[0];
   currentSkin = skin;
   let needsResize = false;
 

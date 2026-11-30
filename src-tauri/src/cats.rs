@@ -1,7 +1,43 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkinCapabilities {
+    #[serde(default)]
+    pub render3d: bool,
+    #[serde(default)]
+    pub collar: bool,
+    #[serde(default)]
+    pub name_tag: bool,
+    #[serde(default)]
+    pub treat: bool,
+    #[serde(default)]
+    pub headphones: bool,
+    #[serde(default)]
+    pub tablet: bool,
+    #[serde(default)]
+    pub gamepad: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanionPluginMeta {
+    pub entry: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub localized_names: Option<BTreeMap<String, String>>,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,6 +70,13 @@ pub struct CatSkinConfig {
     pub emoji: Option<String>,
     #[serde(default)]
     pub builtin: bool,
+    /// Optional skin kind: None / "cat" (default procedural 2D/3D cat) or "companion-2d" (2D companion renderer)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<SkinCapabilities>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<CompanionPluginMeta>,
 
     // Core fur & outline
     pub fur_color: String,
@@ -506,6 +549,9 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             name: "大肥鱼".to_string(),
             emoji: Some("🐳".to_string()),
             builtin: true,
+            kind: Some("companion-2d".to_string()),
+            capabilities: Some(SkinCapabilities::default()),
+            plugin: None,
             fur_color: "#2957a4".to_string(),
             fur_secondary_color: Some("#1d3269".to_string()),
             outline_color: Some("#16203d".to_string()),
@@ -544,49 +590,6 @@ pub fn builtin_cats() -> Vec<CatSkinConfig> {
             accent_side_color: Some("#2563eb".to_string()),
             ..Default::default()
         },
-        CatSkinConfig {
-            id: "feifei".to_string(),
-            name: "小飞飞".to_string(),
-            emoji: Some("✈️".to_string()),
-            builtin: true,
-            fur_color: "#f6b6c4".to_string(),
-            fur_secondary_color: Some("#e990a6".to_string()),
-            outline_color: Some("#6d473d".to_string()),
-            leg_line_color: None,
-            pattern: Some("solid".to_string()),
-            mask_color: None,
-            forehead_bridge_color: None,
-            flank_color: None,
-            belly_bib_color: None,
-            stripe_color: None,
-            calico_patch_color: None,
-            ear_outer_color: None,
-            ear_tip_color: None,
-            ear_inner_color: None,
-            ear_tuft_color: None,
-            tail_color: Some("#5ba4e5".to_string()),
-            tail_tip_color: Some("#ffffff".to_string()),
-            tail_fluffy: Some(false),
-            tail_stripes: Some(false),
-            eye_color_top: "#4a2f27".to_string(),
-            eye_color_bottom: Some("#7a5042".to_string()),
-            pupil_color: Some("#231511".to_string()),
-            eye_catchlight: Some(true),
-            eye_rim_color: None,
-            squint_color: Some("#4e2e25".to_string()),
-            squint_glow_color: None,
-            nose_color: None,
-            mouth_color: None,
-            blush_color: Some("#f48b82".to_string()),
-            whisker_color: None,
-            arm_color: Some("#f7c2cc".to_string()),
-            paw_color: Some("#fee2d0".to_string()),
-            paw_outline_color: Some("#6d473d".to_string()),
-            arm_crease_color: None,
-            accent_color: Some("#ff9ebb".to_string()),
-            accent_side_color: Some("#d96288".to_string()),
-            ..Default::default()
-        },
     ]
 }
 
@@ -597,6 +600,10 @@ pub fn load_custom_cats() -> Vec<CatSkinConfig> {
             for c in &mut parsed {
                 c.id = sanitize_cat_id(&c.id);
                 c.builtin = false;
+                // Security invariant: cats.json can never inject executable companion plugins.
+                c.kind = None;
+                c.capabilities = None;
+                c.plugin = None;
             }
             return parsed;
         }
@@ -620,11 +627,24 @@ pub fn save_custom_cats(cats: &[CatSkinConfig]) -> Result<(), String> {
     res.map_err(|e| e.to_string())
 }
 
+#[allow(dead_code)]
+pub fn is_companion_skin_config(cat: &CatSkinConfig) -> bool {
+    cat.kind.as_deref() == Some("companion-2d") || cat.plugin.is_some() || cat.id == "dafeiyu"
+}
+
+/// Fast, zero-I/O check safe for 60Hz hit-testing and tray sync.
+pub fn is_companion_skin_id(id: &str) -> bool {
+    id == "dafeiyu" || crate::plugins::is_loaded_plugin_id(id)
+}
+
 pub fn all_cats() -> Vec<CatSkinConfig> {
     let mut list = builtin_cats();
     let custom = load_custom_cats();
     for mut c in custom {
         c.builtin = false;
+        c.kind = None;
+        c.capabilities = None;
+        c.plugin = None;
         if let Some(existing) = list.iter_mut().find(|x| x.id == c.id) {
             // Mark overridden built-in entries as customized (`builtin = false`) so both 2D & 3D
             // renderers and localized menu labels immediately honor the user's custom appearance.
@@ -632,6 +652,11 @@ pub fn all_cats() -> Vec<CatSkinConfig> {
             *existing = c;
         } else {
             list.push(c);
+        }
+    }
+    for plugin_cat in crate::plugins::all_plugin_cats() {
+        if !list.iter().any(|x| x.id == plugin_cat.id) {
+            list.push(plugin_cat);
         }
     }
     list
@@ -744,6 +769,10 @@ pub fn sanitize_and_validate_cat(cat: &mut CatSkinConfig) -> Result<(), String> 
         cat.name = cat.name.trim().chars().take(40).collect();
     }
     cat.builtin = false;
+    // Security invariant: custom cats saved via cats.json / MCP cannot declare executable plugins.
+    cat.kind = None;
+    cat.capabilities = None;
+    cat.plugin = None;
 
     cat.fur_color = cat.fur_color.trim().to_string();
     if !is_valid_css_color(&cat.fur_color) {
@@ -926,6 +955,12 @@ pub fn sanitize_and_validate_cat(cat: &mut CatSkinConfig) -> Result<(), String> 
 
 pub fn upsert_custom_cat(mut cat: CatSkinConfig) -> Result<CatSkinConfig, String> {
     sanitize_and_validate_cat(&mut cat)?;
+    if crate::plugins::is_loaded_plugin_id(&cat.id) {
+        return Err(format!(
+            "Cannot override installed companion plugin '{}' via cats.json.",
+            cat.id
+        ));
+    }
 
     let mut custom = load_custom_cats();
     if let Some(existing) = custom.iter_mut().find(|c| c.id == cat.id) {
@@ -947,13 +982,19 @@ pub fn patch_custom_cat(
         .into_iter()
         .find(|c| c.id == clean_id)
         .ok_or_else(|| format!("Cat '{}' not found. Use upsert_cat to create a new cat.", clean_id))?;
+    if existing.plugin.is_some() {
+        return Err(format!(
+            "Cannot patch installed companion plugin '{}' via cats.json.",
+            clean_id
+        ));
+    }
 
     let mut base = serde_json::to_value(&existing).map_err(|e| e.to_string())?;
     let Some(obj) = base.as_object_mut() else {
         return Err("Internal serialization error".to_string());
     };
     for (k, v) in patch {
-        if k == "id" || k == "builtin" {
+        if matches!(k.as_str(), "id" | "builtin" | "kind" | "capabilities" | "plugin") {
             continue;
         }
         obj.insert(k.clone(), v.clone());

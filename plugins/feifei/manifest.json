@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "feifei",
+  "name": "小飞飞",
+  "localizedNames": {
+    "zh-CN": "小飞飞",
+    "zh-TW": "小飛飛",
+    "en-US": "FeiFei",
+    "ja-JP": "フェイフェイ",
+    "ko-KR": "페이페이",
+    "es-ES": "FeiFei",
+    "pt-BR": "FeiFei",
+    "ru-RU": "Фэйфэй",
+    "de-DE": "FeiFei"
+  },
+  "emoji": "✈️",
+  "version": "1.0.0",
+  "author": "KuroCat Community",
+  "description": "Storybook 2D desktop companion with modular face studio, typing tiers, idle activities, and paper-plane aerobatics.",
+  "kind": "companion-2d",
+  "entry": "renderer.mjs",
+  "furColor": "#f6b6c4",
+  "furSecondaryColor": "#e990a6",
+  "outlineColor": "#6d473d",
+  "eyeColorTop": "#4a2f27",
+  "eyeColorBottom": "#7a5042",
+  "accentColor": "#ff9ebb",
+  "accentSideColor": "#d96288",
+  "capabilities": {
+    "render3d": false,
+    "collar": false,
+    "nameTag": false,
+    "treat": false,
+    "headphones": false,
+    "tablet": false,
+    "gamepad": false
+  }
+}

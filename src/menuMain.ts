@@ -3,7 +3,12 @@ import { syncDeskOptions } from './deskOptions';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './tailKeyTypes';
-import { DEFAULT_BUILTIN_CATS, isHumanoidSkin, type CatSkinConfig } from './catSkins';
+import {
+  DEFAULT_BUILTIN_CATS,
+  isHumanoidSkin,
+  syncCompanionSkinCatalog,
+  type CatSkinConfig,
+} from './catSkins';
 import {
   isNameTagMaterial,
   resolveCatNameTagEntry,
@@ -72,6 +77,7 @@ interface AppSettings {
   language?: string;
   treatFlavor?: TreatFlavor;
   treatFedCount?: number;
+  companionPluginsEnabled?: boolean;
 }
 
 interface UpdateInfo {
@@ -217,6 +223,7 @@ let settings: AppSettings = {
   language: 'auto',
   treatFlavor: 'tuna',
   treatFedCount: 0,
+  companionPluginsEnabled: false,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -287,6 +294,9 @@ const mcpCardBodyEl = document.getElementById('mcp-card-body') as HTMLDivElement
 const obsCardBodyEl = document.getElementById('obs-card-body') as HTMLDivElement | null;
 const obsPortPillEl = document.getElementById('obs-port-pill') as HTMLSpanElement | null;
 const liveCardBodyEl = document.getElementById('live-card-body') as HTMLDivElement | null;
+const pluginsCardBodyEl = document.getElementById('plugins-card-body') as HTMLDivElement | null;
+const pluginsCountPillEl = document.getElementById('plugins-count-pill') as HTMLSpanElement | null;
+const pluginsStatusHintEl = document.getElementById('plugins-status-hint') as HTMLDivElement | null;
 const btnCheckUpdateEl = document.getElementById('btn-check-update') as HTMLButtonElement | null;
 const lockKbdEl = document.getElementById('lock-kbd') as HTMLElement | null;
 const emotionHotkeysKbdEl = document.getElementById('emotion-hotkeys-kbd') as HTMLElement | null;
@@ -395,7 +405,12 @@ function renderPauseHotkeyUI(): void {
 }
 
 function formatBreedPillLabel(cat: CatSkinConfig): string {
-  const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
+  const displayName = localizeBreedName(
+    cat.id,
+    cat.name,
+    cat.builtin,
+    cat.plugin?.localizedNames,
+  );
   if (cat.emoji) {
     return displayName.startsWith(cat.emoji) ? displayName : `${cat.emoji} ${displayName}`;
   }
@@ -404,7 +419,12 @@ function formatBreedPillLabel(cat: CatSkinConfig): string {
 
 function formatHeaderCatName(cat: CatSkinConfig): string {
   const emoji = cat.emoji || '🐱';
-  const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
+  const displayName = localizeBreedName(
+    cat.id,
+    cat.name,
+    cat.builtin,
+    cat.plugin?.localizedNames,
+  );
   const bareName =
     cat.emoji && displayName.startsWith(cat.emoji)
       ? displayName.slice(cat.emoji.length).trimStart()
@@ -727,6 +747,7 @@ function syncUI(): void {
   setToggleSwitch('sw-obs-hide', Boolean(settings.obsEnabled && settings.obsHidePet));
   setToggleSwitch('sw-live', Boolean(settings.liveCaptureEnabled));
   setToggleSwitch('sw-live-hide', Boolean(settings.liveCaptureEnabled && settings.liveHidePet));
+  setToggleSwitch('sw-plugins', Boolean(settings.companionPluginsEnabled));
 
   if (btnHeaderLockEl) {
     btnHeaderLockEl.classList.toggle('is-locked', settings.clickThroughLocked);
@@ -775,6 +796,25 @@ function syncUI(): void {
   }
   if (liveCardBodyEl) {
     liveCardBodyEl.classList.toggle('hidden', !settings.liveCaptureEnabled);
+  }
+  const pluginsOn = Boolean(settings.companionPluginsEnabled);
+  const loadedPlugins = catList.filter((c) => Boolean(c.plugin));
+  if (pluginsCardBodyEl) {
+    pluginsCardBodyEl.classList.toggle('hidden', !pluginsOn);
+  }
+  if (pluginsCountPillEl) {
+    pluginsCountPillEl.textContent = t('menu.plugins_loaded_count', { count: loadedPlugins.length });
+    pluginsCountPillEl.classList.toggle('hidden', !pluginsOn);
+  }
+  if (pluginsStatusHintEl) {
+    if (!pluginsOn) {
+      pluginsStatusHintEl.textContent = t('menu.plugins_hint');
+    } else if (loadedPlugins.length === 0) {
+      pluginsStatusHintEl.textContent = t('menu.plugins_empty');
+    } else {
+      const names = loadedPlugins.map((c) => formatBreedPillLabel(c)).join(' · ');
+      pluginsStatusHintEl.textContent = `${names} — ${t('menu.plugins_hint')}`;
+    }
   }
   const liveChromaColor =
     settings.liveChromaColor === 'green' || settings.liveChromaColor === 'magenta'
@@ -1462,6 +1502,17 @@ async function bootstrap(): Promise<void> {
         case 'toggle-mcp':
           void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });
           break;
+        case 'toggle-plugins':
+          void applySettingsPatch({
+            companionPluginsEnabled: !settings.companionPluginsEnabled,
+          });
+          break;
+        case 'open-plugins-dir':
+          void invoke('open_companion_plugins_dir').catch(() => {});
+          break;
+        case 'reload-plugins':
+          void invoke('reload_companion_plugins').catch(() => {});
+          break;
         case 'toggle-switch-animation':
           void applySettingsPatch({ laoWuHandover: settings.laoWuHandover === false });
           break;
@@ -1683,6 +1734,7 @@ async function bootstrap(): Promise<void> {
     displaySelectorState = loadedDisplays;
     if (Array.isArray(loadedCats) && loadedCats.length > 0) {
       catList = loadedCats;
+      syncCompanionSkinCatalog(catList);
     }
     if (ver) {
       currentAppVersion = ver;
@@ -2031,6 +2083,7 @@ async function bootstrap(): Promise<void> {
   await listen<CatSkinConfig[]>('kuro-cats', (ev) => {
     if (Array.isArray(ev.payload) && ev.payload.length > 0) {
       catList = ev.payload;
+      syncCompanionSkinCatalog(catList);
       syncUI();
     }
   });
@@ -2090,6 +2143,7 @@ async function bootstrap(): Promise<void> {
       }
       if (Array.isArray(latestCats) && latestCats.length > 0) {
         catList = latestCats;
+        syncCompanionSkinCatalog(catList);
       }
       if (cachedUpd) {
         cachedUpdateInfo = cachedUpd;

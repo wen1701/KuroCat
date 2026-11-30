@@ -7,7 +7,8 @@ import {
 } from '../../src/catEngine';
 import { catAudio } from '../../src/audio';
 import { resolveKeyByVk, type KeyboardLayoutId } from '../../src/keyboardLayout';
-import { isHumanoidSkin } from '../../src/catSkins';
+import { isHumanoidSkin, syncCompanionSkinCatalog } from '../../src/catSkins';
+import { createBundledFeiFeiRenderer } from '../../plugins/feifei/src/bundled';
 import { BUILTIN_WEB_CATS } from './builtinCats';
 import { initFeiFeiTuner, type FeiFeiTunerHandle } from './feifeiTuner';
 import {
@@ -653,12 +654,17 @@ function initPlayground(): void {
     }
   };
 
+  syncCompanionSkinCatalog(BUILTIN_WEB_CATS);
+  const feifeiRenderer = createBundledFeiFeiRenderer();
+  engine.registerCompanion('feifei', feifeiRenderer);
+
   const initialSkinObj = getActiveSkin();
   engine.setCatAppearance(initialSkinObj.id, initialSkinObj);
   engine.setKeyboardConfig(currentLayout, currentOrient);
   engine.start();
   feifeiTuner = initFeiFeiTuner({
     engine,
+    feifei: feifeiRenderer,
     getCurrentSkinId: () => currentSkinId,
     stopAutoDemoIfRunning: () => {
       if (autoDemoRunning) stopAutoDemo();

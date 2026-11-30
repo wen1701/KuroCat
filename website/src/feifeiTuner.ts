@@ -1,4 +1,5 @@
 import './feifeiTuner.css';
+import type { KuroCatEngine } from '../../src/catEngine';
 import {
   DEFAULT_FEIFEI_TUNING,
   FEIFEI_EXPRESSION_OPTIONS,
@@ -16,9 +17,9 @@ import {
   type FeiFeiFaceBindMode,
   type FeiFeiIdleActivityOverride,
   type FeiFeiPoseOverride,
+  type FeiFeiRenderer,
   type FeiFeiTuningConfig,
-  type KuroCatEngine,
-} from '../../src/catEngine';
+} from '../../plugins/feifei/src/feifeiRenderer';
 
 export interface FeiFeiTunerHandle {
   syncVisibility: () => void;
@@ -68,10 +69,11 @@ const POSE_OPTIONS: ReadonlyArray<{ val: FeiFeiPoseOverride; label: string; tip:
  */
 export function initFeiFeiTuner(options: {
   engine: KuroCatEngine;
+  feifei: FeiFeiRenderer;
   getCurrentSkinId: () => string;
   stopAutoDemoIfRunning: () => void;
 }): FeiFeiTunerHandle {
-  const { engine, getCurrentSkinId, stopAutoDemoIfRunning } = options;
+  const { engine, feifei, getCurrentSkinId, stopAutoDemoIfRunning } = options;
 
   const skinRow = document.getElementById('skin-pills')?.closest('.dock-row');
   if (!skinRow || !skinRow.parentElement) {
@@ -345,7 +347,8 @@ export function initFeiFeiTuner(options: {
       btn.append(gSpan, nSpan);
       btn.addEventListener('click', () => {
         stopAutoDemoIfRunning();
-        engine.setFeiFeiCustomFace({ [partKey]: opt.id }, true);
+        feifei.setCustomFace({ [partKey]: opt.id }, true);
+        engine.requestWake();
         syncControls();
       });
       list.appendChild(btn);
@@ -378,9 +381,9 @@ export function initFeiFeiTuner(options: {
 
   const syncMoodBadge = () => {
     if (getCurrentSkinId() !== 'feifei') return;
-    const info = engine.getFeiFeiActiveMoodInfo();
-    if (liveMood.textContent !== info.label) {
-      liveMood.textContent = info.label;
+    const summary = engine.getStateSummary();
+    if (liveMood.textContent !== summary.mood) {
+      liveMood.textContent = summary.mood;
     }
   };
 
@@ -394,7 +397,7 @@ export function initFeiFeiTuner(options: {
   };
 
   const renderSavedFaces = () => {
-    const st = engine.getFeiFeiFaceStudioConfig();
+    const st = feifei.getFaceStudioConfig();
     savedListEl.innerHTML = '';
     if (st.saved.length === 0) {
       const empty = document.createElement('span');
@@ -424,7 +427,8 @@ export function initFeiFeiTuner(options: {
       applyBtn.append(kSpan, nSpan);
       applyBtn.addEventListener('click', () => {
         stopAutoDemoIfRunning();
-        engine.applyFeiFeiSavedFace(item.id);
+        feifei.applySavedFace(item.id);
+        engine.requestWake();
         syncControls();
       });
 
@@ -437,7 +441,8 @@ export function initFeiFeiTuner(options: {
       bindBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         const nextIdx = (BIND_CYCLE.indexOf(item.bindMode) + 1) % BIND_CYCLE.length;
-        engine.updateFeiFeiSavedFaceBind(item.id, BIND_CYCLE[nextIdx]);
+        feifei.updateSavedFaceBind(item.id, BIND_CYCLE[nextIdx]);
+        engine.requestWake();
         syncControls();
       });
 
@@ -448,7 +453,8 @@ export function initFeiFeiTuner(options: {
       delBtn.title = `删除「${item.name}」`;
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        engine.deleteFeiFeiSavedFace(item.id);
+        feifei.deleteSavedFace(item.id);
+        engine.requestWake();
         syncControls();
       });
 
@@ -458,7 +464,7 @@ export function initFeiFeiTuner(options: {
   };
 
   const renderPresetGrid = () => {
-    const st = engine.getFeiFeiFaceStudioConfig();
+    const st = feifei.getFaceStudioConfig();
     const curSig = JSON.stringify(st.current);
     presetGrid.innerHTML = '';
     const list =
@@ -483,7 +489,8 @@ export function initFeiFeiTuner(options: {
       btn.append(kSpan, nSpan);
       btn.addEventListener('click', () => {
         stopAutoDemoIfRunning();
-        engine.setFeiFeiCustomFace({ ...p.face }, true);
+        feifei.setCustomFace({ ...p.face }, true);
+        engine.requestWake();
         syncControls();
       });
       presetGrid.appendChild(btn);
@@ -491,7 +498,7 @@ export function initFeiFeiTuner(options: {
   };
 
   const syncFaceStudio = () => {
-    const st = engine.getFeiFeiFaceStudioConfig();
+    const st = feifei.getFaceStudioConfig();
     const isOpen = !faceStudio.classList.contains('hidden');
     btnFaceStudio.classList.toggle('active', isOpen || st.active);
     btnFaceStudio.textContent = isOpen ? '🎨 捏表情 ▴' : '🎨 捏表情 ▾';
@@ -532,23 +539,23 @@ export function initFeiFeiTuner(options: {
   };
 
   const syncControls = () => {
-    const cfg = engine.getFeiFeiTuning();
+    const cfg = feifei.getTuning();
     for (const [key, refs] of inputRefs.entries()) {
       const v = cfg[key];
       refs.range.value = String(v);
       refs.num.value = refs.digits > 0 ? Number(v.toFixed(refs.digits)).toString() : String(Math.round(v));
     }
     btnGizmo.classList.toggle('active', cfg.showPivotGizmo);
-    const pose = engine.getFeiFeiPoseOverride();
+    const pose = feifei.getPoseOverride();
     poseSeg.querySelectorAll<HTMLButtonElement>('[data-feifei-pose]').forEach((b) => {
       b.classList.toggle('active', b.dataset.feifeiPose === pose);
     });
-    const idleAct = engine.getFeiFeiIdleActivityOverride();
+    const idleAct = feifei.getIdleActivityOverride();
     idleBtns.querySelectorAll<HTMLButtonElement>('[data-feifei-idle]').forEach((b) => {
       b.classList.toggle('active', b.dataset.feifeiIdle === idleAct);
     });
-    const expr = engine.getFeiFeiExpressionOverride();
-    const faceActive = engine.getFeiFeiFaceStudioConfig().active;
+    const expr = feifei.getExpressionOverride();
+    const faceActive = feifei.getFaceStudioConfig().active;
     exprGroups.querySelectorAll<HTMLButtonElement>('[data-feifei-expr]').forEach((b) => {
       const isAutoBtn = b.dataset.feifeiExpr === 'auto';
       b.classList.toggle('active', isAutoBtn ? expr === 'auto' && !faceActive : b.dataset.feifeiExpr === expr);
@@ -585,7 +592,8 @@ export function initFeiFeiTuner(options: {
     btn.title = tip;
     btn.addEventListener('click', () => {
       if (val !== 'auto') stopAutoDemoIfRunning();
-      engine.setFeiFeiIdleActivityOverride(val);
+      feifei.setIdleActivityOverride(val);
+      engine.requestWake();
       syncControls();
     });
     idleBtns.appendChild(btn);
@@ -597,7 +605,8 @@ export function initFeiFeiTuner(options: {
 
   // Airplane trick demo button
   btnPlaneTrick.addEventListener('click', () => {
-    const chosen = engine.triggerFeiFeiPlaneTrickDemo();
+    const chosen = feifei.triggerPlaneTrickDemo();
+    engine.requestWake();
     btnPlaneTrick.textContent = chosen === 'loop' ? '✈️ 360°翻滚中' : '✈️ 头顶飞越中';
     window.setTimeout(() => {
       btnPlaneTrick.textContent = '✈️ 飞越/翻滚';
@@ -612,7 +621,8 @@ export function initFeiFeiTuner(options: {
   autoExprBtn.textContent = '✨ 自动三级随机';
   autoExprBtn.title = '恢复连续打字按三级手速自动随机触发对应表情';
   autoExprBtn.addEventListener('click', () => {
-    engine.setFeiFeiExpressionOverride('auto');
+    feifei.setExpressionOverride('auto');
+    engine.requestWake();
     syncControls();
   });
   exprGroups.appendChild(autoExprBtn);
@@ -649,9 +659,10 @@ export function initFeiFeiTuner(options: {
 
       btn.addEventListener('click', () => {
         const next: FeiFeiExpressionOverride =
-          engine.getFeiFeiExpressionOverride() === opt.id ? 'auto' : opt.id;
+          feifei.getExpressionOverride() === opt.id ? 'auto' : opt.id;
         if (next !== 'auto') stopAutoDemoIfRunning();
-        engine.setFeiFeiExpressionOverride(next);
+        feifei.setExpressionOverride(next);
+        engine.requestWake();
         syncControls();
       });
       group.appendChild(btn);
@@ -660,7 +671,7 @@ export function initFeiFeiTuner(options: {
   }
 
   // Rigging sliders
-  const initialCfg = engine.getFeiFeiTuning();
+  const initialCfg = feifei.getTuning();
   FEIFEI_SLIDER_SPECS.forEach((spec) => {
     const row = document.createElement('div');
     row.className = 'feifei-ctrl-item';
@@ -688,7 +699,8 @@ export function initFeiFeiTuner(options: {
 
     const applyVal = (rawVal: number) => {
       if (!Number.isFinite(rawVal)) return;
-      const updated = engine.setFeiFeiTuning({ [spec.key]: rawVal });
+      const updated = feifei.setTuning({ [spec.key]: rawVal });
+      engine.requestWake();
       const applied = updated[spec.key];
       range.value = String(applied);
       num.value =
@@ -700,7 +712,8 @@ export function initFeiFeiTuner(options: {
     num.addEventListener('input', () => {
       const parsed = parseFloat(num.value);
       if (Number.isFinite(parsed)) {
-        const updated = engine.setFeiFeiTuning({ [spec.key]: parsed });
+        const updated = feifei.setTuning({ [spec.key]: parsed });
+        engine.requestWake();
         range.value = String(updated[spec.key]);
       }
     });
@@ -718,7 +731,8 @@ export function initFeiFeiTuner(options: {
       const pose: FeiFeiPoseOverride =
         raw === 'idle' || raw === 'typing' || raw === 'mouse' || raw === 'happy' ? raw : 'auto';
       if (pose !== 'auto') stopAutoDemoIfRunning();
-      engine.setFeiFeiPoseOverride(pose);
+      feifei.setPoseOverride(pose);
+      engine.requestWake();
       syncControls();
     });
   });
@@ -740,20 +754,23 @@ export function initFeiFeiTuner(options: {
   });
 
   btnFaceToggle.addEventListener('click', () => {
-    const next = !engine.getFeiFeiFaceStudioConfig().active;
+    const next = !feifei.getFaceStudioConfig().active;
     if (next) stopAutoDemoIfRunning();
-    engine.setFeiFeiCustomFaceActive(next);
+    feifei.setCustomFaceActive(next);
+    engine.requestWake();
     syncControls();
   });
 
   btnFaceRandom.addEventListener('click', () => {
     stopAutoDemoIfRunning();
-    engine.randomizeFeiFeiCustomFace();
+    feifei.randomizeCustomFace();
+    engine.requestWake();
     syncControls();
   });
 
   btnFaceSave.addEventListener('click', () => {
-    engine.saveFeiFeiCustomFace(faceNameInput.value);
+    feifei.saveCustomFace(faceNameInput.value);
+    engine.requestWake();
     faceNameInput.value = '';
     btnFaceSave.textContent = '✅ 已保存';
     window.setTimeout(() => {
@@ -763,7 +780,7 @@ export function initFeiFeiTuner(options: {
   });
 
   btnFaceCopyJson.addEventListener('click', () => {
-    const cfg = engine.getFeiFeiFaceStudioConfig();
+    const cfg = feifei.getFaceStudioConfig();
     void navigator.clipboard.writeText(JSON.stringify(cfg, null, 2)).then(() => {
       btnFaceCopyJson.textContent = '✅ 已复制';
       window.setTimeout(() => {
@@ -777,7 +794,8 @@ export function initFeiFeiTuner(options: {
     if (!raw || !raw.trim()) return;
     try {
       const parsed = JSON.parse(raw);
-      engine.importFeiFeiFaceStudioConfig(parsed);
+      feifei.importFaceStudioConfig(parsed);
+      engine.requestWake();
       syncControls();
     } catch {
       window.alert('JSON 格式有误，请粘贴有效的捏表情配置 JSON。');
@@ -785,7 +803,8 @@ export function initFeiFeiTuner(options: {
   });
 
   btnFaceReset.addEventListener('click', () => {
-    engine.resetFeiFeiFaceStudioConfig();
+    feifei.resetFaceStudioConfig();
+    engine.requestWake();
     syncControls();
   });
 
@@ -800,9 +819,10 @@ export function initFeiFeiTuner(options: {
 
   // Utility action buttons
   btnGizmo.addEventListener('click', () => {
-    const cur = engine.getFeiFeiTuning();
+    const cur = feifei.getTuning();
     const nextGizmo = !cur.showPivotGizmo;
-    engine.setFeiFeiTuning({ showPivotGizmo: nextGizmo });
+    feifei.setTuning({ showPivotGizmo: nextGizmo });
+    engine.requestWake();
     if (nextGizmo && panel.classList.contains('collapsed')) {
       panel.classList.remove('collapsed');
       btnCollapse.textContent = '⚙️ 收起调参 ▴';
@@ -811,16 +831,17 @@ export function initFeiFeiTuner(options: {
   });
 
   btnReset.addEventListener('click', () => {
-    engine.resetFeiFeiTuning();
-    engine.setFeiFeiPoseOverride('auto');
-    engine.setFeiFeiExpressionOverride('auto');
-    engine.setFeiFeiIdleActivityOverride('auto');
-    engine.setFeiFeiCustomFaceActive(false);
+    feifei.resetTuning();
+    feifei.setPoseOverride('auto');
+    feifei.setExpressionOverride('auto');
+    feifei.setIdleActivityOverride('auto');
+    feifei.setCustomFaceActive(false);
+    engine.requestWake();
     syncControls();
   });
 
   btnCopy.addEventListener('click', () => {
-    const { showPivotGizmo: _gizmo, ...exportParams } = engine.getFeiFeiTuning();
+    const { showPivotGizmo: _gizmo, ...exportParams } = feifei.getTuning();
     void navigator.clipboard.writeText(JSON.stringify(exportParams, null, 2)).then(() => {
       btnCopy.textContent = '✅ 已复制参数';
       window.setTimeout(() => {

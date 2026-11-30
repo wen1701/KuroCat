@@ -12,7 +12,12 @@ import {
   type AgentCompanionEvent,
 } from './agentCompanion';
 import { applyPetInteraction, type PetInteractionEvent } from './petInteraction';
-import { DEFAULT_BUILTIN_CATS, isHumanoidSkin, type CatSkinConfig } from './catSkins';
+import {
+  DEFAULT_BUILTIN_CATS,
+  isHumanoidSkin,
+  syncCompanionSkinCatalog,
+  type CatSkinConfig,
+} from './catSkins';
 import {
   buildNameTagConfigForCat,
   isNameTagMaterial,
@@ -637,6 +642,8 @@ async function connectTauriLive(): Promise<void> {
     }
     if (Array.isArray(loadedCats) && loadedCats.length > 0) {
       catList = loadedCats;
+      syncCompanionSkinCatalog(catList);
+      engine.pruneExternalCompanions(new Set(catList.filter((c) => c.plugin).map((c) => c.id)));
     }
     gameActive = Boolean(loadedGameActive);
     tabletActive = Boolean(loadedTabletActive);
@@ -663,6 +670,8 @@ async function connectTauriLive(): Promise<void> {
       listen<CatSkinConfig[]>('kuro-cats', (ev) => {
         if (Array.isArray(ev.payload) && ev.payload.length > 0) {
           catList = ev.payload;
+          syncCompanionSkinCatalog(catList);
+          engine.pruneExternalCompanions(new Set(catList.filter((c) => c.plugin).map((c) => c.id)));
           applyState();
         }
       }),
@@ -735,6 +744,8 @@ function connectStream(): void {
       const snap = JSON.parse((ev as MessageEvent).data) as ObsStateSnapshot;
       if (Array.isArray(snap.cats) && snap.cats.length > 0) {
         catList = snap.cats;
+        syncCompanionSkinCatalog(catList);
+        engine.pruneExternalCompanions(new Set(catList.filter((c) => c.plugin).map((c) => c.id)));
       }
       if (typeof snap.resolvedLocale === 'string' && snap.resolvedLocale.trim()) {
         resolvedObsLocale = snap.resolvedLocale.trim();
@@ -781,6 +792,8 @@ function connectStream(): void {
       const next = JSON.parse((ev as MessageEvent).data) as CatSkinConfig[];
       if (Array.isArray(next) && next.length > 0) {
         catList = next;
+        syncCompanionSkinCatalog(catList);
+        engine.pruneExternalCompanions(new Set(catList.filter((c) => c.plugin).map((c) => c.id)));
         applyState();
       }
     } catch {}

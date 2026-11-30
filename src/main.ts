@@ -18,7 +18,12 @@ import {
   type AgentCompanionEvent,
 } from './agentCompanion';
 import { applyPetInteraction, type PetInteractionEvent } from './petInteraction';
-import { DEFAULT_BUILTIN_CATS, isHumanoidSkin, type CatSkinConfig } from './catSkins';
+import {
+  DEFAULT_BUILTIN_CATS,
+  isHumanoidSkin,
+  syncCompanionSkinCatalog,
+  type CatSkinConfig,
+} from './catSkins';
 import {
   buildNameTagConfigForCat,
   isNameTagMaterial,
@@ -98,6 +103,7 @@ interface AppSettings {
   language?: string;
   treatFlavor?: TreatFlavor;
   treatFedCount?: number;
+  companionPluginsEnabled?: boolean;
 }
 
 type InputEvent =
@@ -221,6 +227,7 @@ let settings: AppSettings = {
   language: 'auto',
   treatFlavor: 'tuna',
   treatFedCount: 0,
+  companionPluginsEnabled: false,
 };
 
 let catList: CatSkinConfig[] = [...DEFAULT_BUILTIN_CATS];
@@ -295,6 +302,9 @@ let appliedCatId: string | null = null;
 let appliedCatSkin: CatSkinConfig | null = null;
 engine.onDeepSleep = () => {
   void invoke('trim_idle_memory').catch(() => {});
+};
+engine.onPluginLoadError = (skin) => {
+  showUpdateToast(`⚠️ ${skin.name} plugin failed to load`, { autoHideMs: 3600, kind: 'transient' });
 };
 
 let lastPetSyncAt = 0;
@@ -1083,7 +1093,12 @@ function activateRenderEngine(): void {
 }
 
 function formatBreedPillLabel(cat: CatSkinConfig): string {
-  const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
+  const displayName = localizeBreedName(
+    cat.id,
+    cat.name,
+    cat.builtin,
+    cat.plugin?.localizedNames,
+  );
   if (cat.emoji) {
     return displayName.startsWith(cat.emoji) ? displayName : `${cat.emoji} ${displayName}`;
   }
@@ -1092,7 +1107,12 @@ function formatBreedPillLabel(cat: CatSkinConfig): string {
 
 function formatHeaderCatName(cat: CatSkinConfig): string {
   const emoji = cat.emoji || '🐱';
-  const displayName = localizeBreedName(cat.id, cat.name, cat.builtin);
+  const displayName = localizeBreedName(
+    cat.id,
+    cat.name,
+    cat.builtin,
+    cat.plugin?.localizedNames,
+  );
   const bareName =
     cat.emoji && displayName.startsWith(cat.emoji)
       ? displayName.slice(cat.emoji.length).trimStart()
@@ -1221,6 +1241,7 @@ function syncMenuUI(): void {
     btnAutostartAdmin.classList.toggle('hidden', !adminStatus.supported);
   }
   setCheck('chk-mcp', settings.mcpEnabled);
+  setCheck('chk-plugins', Boolean(settings.companionPluginsEnabled));
 
   if (!sliderDragging) {
     updateScaleSliderVisual(settings.scale);
@@ -1959,6 +1980,8 @@ async function bootstrap(): Promise<void> {
     lastKnownLockState = settings.clickThroughLocked;
     if (Array.isArray(loadedCats) && loadedCats.length > 0) {
       catList = loadedCats;
+      syncCompanionSkinCatalog(catList);
+      engine.pruneExternalCompanions(new Set(catList.filter((c) => c.plugin).map((c) => c.id)));
     }
     if (loadedVer) {
       appVersion = loadedVer;
@@ -2162,6 +2185,8 @@ async function bootstrap(): Promise<void> {
   await listen<CatSkinConfig[]>('kuro-cats', (ev) => {
     if (Array.isArray(ev.payload) && ev.payload.length > 0) {
       catList = ev.payload;
+      syncCompanionSkinCatalog(catList);
+      engine.pruneExternalCompanions(new Set(catList.filter((c) => c.plugin).map((c) => c.id)));
       syncMenuUI();
     }
   });
@@ -3595,6 +3620,14 @@ async function bootstrap(): Promise<void> {
         break;
       case 'toggle-mcp':
         void applySettingsPatch({ mcpEnabled: !settings.mcpEnabled });
+        break;
+      case 'toggle-plugins':
+        void applySettingsPatch({
+          companionPluginsEnabled: !settings.companionPluginsEnabled,
+        });
+        break;
+      case 'open-plugins-dir':
+        void invoke('open_companion_plugins_dir').catch(() => {});
         break;
       case 'copy-mcp':
         void copyMcpConfig();

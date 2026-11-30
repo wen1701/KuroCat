@@ -688,7 +688,7 @@ pub fn trigger_treat_feed_internal(app: &AppHandle, flavor: Option<String>) {
     let state = app.state::<AppState>();
     let resolved_flavor = {
         let mut s = state.settings.lock().unwrap();
-        if matches!(s.cat_breed.as_str(), "dafeiyu" | "feifei") {
+        if crate::cats::is_companion_skin_id(&s.cat_breed) {
             state.treat_active.store(false, Ordering::Relaxed);
             return;
         }
@@ -1370,7 +1370,7 @@ fn start_hit_test_loop(app: AppHandle) {
                         s.keyboard_layout.clone(),
                         s.scale,
                         s.render_mode == "2d"
-                            || matches!(s.cat_breed.as_str(), "dafeiyu" | "feifei"),
+                            || crate::cats::is_companion_skin_id(&s.cat_breed),
                     )
                 };
                 let layout_static: &'static str = match layout_str.as_str() {

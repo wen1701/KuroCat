@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:plugin:feifei": "vite build --config vite.feifei-plugin.config.ts && node scripts/pack-feifei-plugin.mjs",
+    "install:plugin:feifei": "npm run build:plugin:feifei && node scripts/pack-feifei-plugin.mjs --install",
     "build:web": "vite build --config vite.web.config.ts && node scripts/postbuild-kurocat-seo.mjs",
     "build:android-web": "vite build --config vite.android.config.ts",
     "preview": "vite preview",
