@@ -1094,6 +1094,177 @@ fn get_cats() -> Vec<CatSkinConfig> {
     all_cats()
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct FrontendPerfSnapshot {
+    fps: f32,
+    frame_ms: f32,
+    max_frame_ms: f32,
+    pacing_tier: String,
+    target_frame_ms: f32,
+    skin_id: String,
+    is_companion: bool,
+    render_mode: String,
+    layer_count: Option<u32>,
+    active_actions: Option<u32>,
+    tier: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProcessPerfMetrics {
+    host_pid: u32,
+    host_cpu_pct: f32,
+    host_mem_mb: f32,
+    webkit_cpu_pct: f32,
+    webkit_mem_mb: f32,
+    webkit_processes: u32,
+    total_cpu_pct: f32,
+    total_mem_mb: f32,
+    frontend: Option<FrontendPerfSnapshot>,
+}
+
+static LATEST_FRONTEND_PERF: std::sync::OnceLock<Mutex<Option<FrontendPerfSnapshot>>> =
+    std::sync::OnceLock::new();
+
+#[cfg(target_os = "macos")]
+fn parse_ps_etime_secs(raw: &str) -> Option<u64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (days, rest) = if let Some((d, r)) = trimmed.split_once('-') {
+        (d.parse::<u64>().ok()?, r)
+    } else {
+        (0, trimmed)
+    };
+    let parts: Vec<u64> = rest
+        .split(':')
+        .map(|s| s.parse::<u64>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    let hms = match parts.as_slice() {
+        [m, s] => m * 60 + s,
+        [h, m, s] => h * 3600 + m * 60 + s,
+        _ => return None,
+    };
+    Some(days * 86400 + hms)
+}
+
+fn sample_process_perf() -> (u32, f32, f32, f32, f32, u32) {
+    let host_pid = std::process::id();
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(output) = std::process::Command::new("ps")
+            .args(["-axo", "pid=,ppid=,rss=,%cpu=,etime=,comm="])
+            .output()
+        {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                let mut host_cpu = 0.0_f32;
+                let mut host_mem_mb = 0.0_f32;
+                let mut host_etime: Option<u64> = None;
+                let mut webkit_candidates: Vec<(u32, u32, f32, f32, Option<u64>)> = Vec::new();
+
+                for line in text.lines() {
+                    let mut iter = line.split_whitespace();
+                    let Some(pid_s) = iter.next() else { continue };
+                    let Some(ppid_s) = iter.next() else { continue };
+                    let Some(rss_s) = iter.next() else { continue };
+                    let Some(cpu_s) = iter.next() else { continue };
+                    let Some(etime_s) = iter.next() else { continue };
+                    let comm = iter.collect::<Vec<_>>().join(" ");
+
+                    let Ok(pid) = pid_s.parse::<u32>() else { continue };
+                    let Ok(ppid) = ppid_s.parse::<u32>() else { continue };
+                    let Ok(rss_kb) = rss_s.parse::<f32>() else { continue };
+                    let Ok(cpu) = cpu_s.parse::<f32>() else { continue };
+                    let etime = parse_ps_etime_secs(etime_s);
+                    let mem_mb = rss_kb / 1024.0;
+
+                    if pid == host_pid {
+                        host_cpu = cpu;
+                        host_mem_mb = mem_mb;
+                        host_etime = etime;
+                    } else if comm.contains("com.apple.WebKit.") {
+                        webkit_candidates.push((pid, ppid, cpu, mem_mb, etime));
+                    }
+                }
+
+                let mut wk_cpu = 0.0_f32;
+                let mut wk_mem_mb = 0.0_f32;
+                let mut wk_count = 0_u32;
+                for (pid, ppid, cpu, mem_mb, etime) in webkit_candidates {
+                    let is_child = ppid == host_pid;
+                    let is_near_launch = match (host_etime, etime) {
+                        (Some(he), Some(we)) => {
+                            // XPC services launched by this KuroCat instance start at or shortly after host launch
+                            pid > host_pid && we <= he.saturating_add(3)
+                        }
+                        _ => false,
+                    };
+                    if is_child || is_near_launch {
+                        wk_cpu += cpu;
+                        wk_mem_mb += mem_mb;
+                        wk_count += 1;
+                    }
+                }
+                return (host_pid, host_cpu, host_mem_mb, wk_cpu, wk_mem_mb, wk_count);
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(statm) = std::fs::read_to_string("/proc/self/statm") {
+            let rss_pages = statm
+                .split_whitespace()
+                .nth(1)
+                .and_then(|s| s.parse::<f32>().ok())
+                .unwrap_or(0.0);
+            let mem_mb = (rss_pages * 4096.0) / (1024.0 * 1024.0);
+            return (host_pid, 0.0, mem_mb, 0.0, 0.0, 0);
+        }
+    }
+    (host_pid, 0.0, 0.0, 0.0, 0.0, 0)
+}
+
+#[tauri::command]
+fn report_frontend_perf(snapshot: FrontendPerfSnapshot) {
+    let slot = LATEST_FRONTEND_PERF.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = slot.lock() {
+        *guard = Some(snapshot);
+    }
+}
+
+#[tauri::command]
+fn set_perf_hud_visible(app: AppHandle, visible: bool) {
+    let _ = app.emit("kuro-perf-hud-visible", visible);
+}
+
+#[tauri::command]
+async fn get_perf_metrics(app: AppHandle) -> ProcessPerfMetrics {
+    let _ = app.emit("kuro-perf-request", ());
+    let (host_pid, host_cpu_pct, host_mem_mb, webkit_cpu_pct, webkit_mem_mb, webkit_processes) =
+        tauri::async_runtime::spawn_blocking(sample_process_perf)
+            .await
+            .unwrap_or((std::process::id(), 0.0, 0.0, 0.0, 0.0, 0));
+    let frontend = LATEST_FRONTEND_PERF
+        .get()
+        .and_then(|m| m.lock().ok())
+        .and_then(|g| g.clone());
+    let round1 = |v: f32| (v * 10.0).round() / 10.0;
+    ProcessPerfMetrics {
+        host_pid,
+        host_cpu_pct: round1(host_cpu_pct),
+        host_mem_mb: round1(host_mem_mb),
+        webkit_cpu_pct: round1(webkit_cpu_pct),
+        webkit_mem_mb: round1(webkit_mem_mb),
+        webkit_processes,
+        total_cpu_pct: round1(host_cpu_pct + webkit_cpu_pct),
+        total_mem_mb: round1(host_mem_mb + webkit_mem_mb),
+        frontend,
+    }
+}
+
 #[tauri::command]
 fn get_companion_plugins_info() -> plugins::CompanionPluginsInfo {
     plugins::plugins_info()
@@ -4013,12 +4184,18 @@ fn start_storage_watcher(app: AppHandle) {
         let mut last_cats_m = file_mtime(&c_path);
         let mut last_settings_m = file_mtime(&s_path);
         let mut last_plugins_fp = plugins::plugins_watcher_fingerprint();
+        let mut plugin_poll_tick: u8 = 0;
 
         loop {
             std::thread::sleep(Duration::from_millis(400));
             let cur_c = file_mtime(&c_path);
             let cur_s = file_mtime(&s_path);
-            let cur_p = plugins::plugins_watcher_fingerprint();
+            plugin_poll_tick = (plugin_poll_tick + 1) % 3;
+            let cur_p = if plugin_poll_tick == 0 {
+                plugins::plugins_watcher_fingerprint()
+            } else {
+                last_plugins_fp.clone()
+            };
             if cur_c != last_cats_m || cur_s != last_settings_m || cur_p != last_plugins_fp {
                 last_cats_m = cur_c;
                 last_settings_m = cur_s;
@@ -8304,6 +8481,9 @@ pub fn run() {
             reload_companion_plugins,
             open_companion_plugins_dir,
             read_companion_plugin_file,
+            report_frontend_perf,
+            set_perf_hud_visible,
+            get_perf_metrics,
             get_game_active,
             get_gpu_eco_active,
             get_tablet_active,

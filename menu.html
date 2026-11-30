@@ -959,6 +959,59 @@
               <div class="live-guide-hint" id="plugins-status-hint" data-i18n="menu.plugins_hint">仅加载本地 companions/ 目录中信任的 2D 伴侣插件（MCP 不可写脚本）</div>
             </div>
           </section>
+
+          <!-- Card 6: Performance Monitor (On-demand, zero background overhead when off) -->
+          <section class="menu-card collapsible-card" id="perf-card">
+            <button class="toggle-row card-toggle-head" data-action="toggle-perf" type="button" role="switch" aria-checked="false" id="sw-perf">
+              <span class="toggle-label-wrap">
+                <svg class="section-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+                </svg>
+                <span class="toggle-label">性能监测</span>
+                <span class="port-pill hidden" id="perf-fps-pill">-- FPS</span>
+              </span>
+              <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
+            </button>
+            <div class="collapsible-body hidden" id="perf-card-body">
+              <div class="perf-grid">
+                <div class="perf-cell">
+                  <span class="perf-k">渲染帧率</span>
+                  <strong class="perf-v" id="perf-val-fps">--</strong>
+                  <span class="perf-sub" id="perf-sub-tier">--</span>
+                </div>
+                <div class="perf-cell">
+                  <span class="perf-k">单帧耗时</span>
+                  <strong class="perf-v" id="perf-val-ms">--</strong>
+                  <span class="perf-sub" id="perf-sub-max">峰值 --</span>
+                </div>
+                <div class="perf-cell">
+                  <span class="perf-k">总 CPU</span>
+                  <strong class="perf-v" id="perf-val-cpu">--</strong>
+                  <span class="perf-sub" id="perf-sub-cpu">宿主 -- · 渲染 --</span>
+                </div>
+                <div class="perf-cell">
+                  <span class="perf-k">总内存</span>
+                  <strong class="perf-v" id="perf-val-mem">--</strong>
+                  <span class="perf-sub" id="perf-sub-mem">宿主 -- · 渲染 --</span>
+                </div>
+                <div class="perf-cell">
+                  <span class="perf-k">图层 / 动作</span>
+                  <strong class="perf-v" id="perf-val-layers">--</strong>
+                  <span class="perf-sub" id="perf-sub-mode">--</span>
+                </div>
+                <div class="perf-cell">
+                  <span class="perf-k">当前角色</span>
+                  <strong class="perf-v" id="perf-val-skin">--</strong>
+                  <span class="perf-sub" id="perf-sub-pid">PID --</span>
+                </div>
+              </div>
+              <div class="mcp-copy-row">
+                <button class="mcp-copy-btn" data-action="toggle-perf-hud" id="btn-perf-hud" type="button">
+                  <span id="perf-hud-btn-label">开启桌面悬浮 HUD</span>
+                </button>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
 

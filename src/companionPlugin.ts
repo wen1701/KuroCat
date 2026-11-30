@@ -120,6 +120,12 @@ export interface CompanionActiveMoodInfo {
   label: string;
 }
 
+export interface CompanionPerfStats {
+  layerCount?: number;
+  activeActions?: number;
+  tier?: number;
+}
+
 export interface CompanionRenderer {
   releaseSprites(): void;
   dispose?(): void;
@@ -182,6 +188,8 @@ export interface CompanionRenderer {
   onTreatState?(state: CompanionTreatState): void;
   /** Optional entry point for drawing-tablet state changes. */
   onTabletState?(state: CompanionTabletState): void;
+  /** Optional runtime stats for the host Performance Monitor (layer count, active actions, tier). */
+  getPerfStats?(): CompanionPerfStats;
 }
 
 export interface CompanionPluginContext {

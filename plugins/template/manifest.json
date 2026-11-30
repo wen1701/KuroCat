@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "my-companion",
+  "name": "示例伴侣",
+  "localizedNames": {
+    "zh-CN": "示例伴侣",
+    "en-US": "Sample Companion",
+    "ja-JP": "サンプルコンパニオン"
+  },
+  "emoji": "🌟",
+  "version": "1.0.0",
+  "author": "Your Name",
+  "description": "基于 plugins/kit 的形象与动作分离通用 2D 伴侣模板",
+  "kind": "companion-2d",
+  "entry": "renderer.mjs",
+  "furColor": "#9cc8f5",
+  "eyeColorTop": "#354463",
+  "accentColor": "#7eb8ff",
+  "accentSideColor": "#4f86d9",
+  "capabilities": {
+    "render3d": false,
+    "collar": false,
+    "nameTag": false,
+    "treat": false,
+    "headphones": false,
+    "tablet": false,
+    "gamepad": false
+  }
+}

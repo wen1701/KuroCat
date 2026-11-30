@@ -67,6 +67,19 @@ export type {
   CompanionTreatState,
 };
 
+export interface EnginePerfSnapshot {
+  fps: number;
+  frameMs: number;
+  maxFrameMs: number;
+  pacingTier: string;
+  targetFrameMs: number;
+  skinId: string;
+  isCompanion: boolean;
+  layerCount: number | null;
+  activeActions: number | null;
+  tier: number | null;
+}
+
 export const LOGICAL_W = 420;
 export const LOGICAL_H = 440;
 export type CatBreed = 'black' | 'ragdoll' | 'dafeiyu' | (string & {});
@@ -2451,6 +2464,48 @@ export class KuroCatEngine {
   private bubbles: KeyBubble[] = [];
   private nextBubbleId = 1;
   private fpsCap = 0;
+  private perfFrameCount = 0;
+  private perfWindowStartMs = 0;
+  private perfWorkSumMs = 0;
+  private perfWorkMaxMs = 0;
+  private perfFps = 0;
+  private perfAvgFrameMs = 0;
+  private perfMaxFrameMs = 0;
+
+  public getPerfSnapshot(): EnginePerfSnapshot {
+    const now = performance.now();
+    const eco30 = this.gameActive || this.fpsCap === 30;
+    const targetFrameMs = this.getTargetIntervalMs(this.pacingTier, eco30, now);
+    const companion = this.activeCompanion;
+    let layerCount: number | null = null;
+    let activeActions: number | null = null;
+    let tier: number | null = null;
+    if (companion?.getPerfStats) {
+      try {
+        const stats = companion.getPerfStats();
+        layerCount = typeof stats.layerCount === 'number' ? stats.layerCount : null;
+        activeActions = typeof stats.activeActions === 'number' ? stats.activeActions : null;
+        tier = typeof stats.tier === 'number' ? stats.tier : null;
+      } catch {}
+    } else if (companion?.getActiveMoodInfo) {
+      try {
+        const info = companion.getActiveMoodInfo(this.privacyMode, this.petEnergy);
+        tier = typeof info.tier === 'number' ? info.tier : null;
+      } catch {}
+    }
+    return {
+      fps: Math.round(this.perfFps * 10) / 10,
+      frameMs: Math.round(this.perfAvgFrameMs * 100) / 100,
+      maxFrameMs: Math.round(this.perfMaxFrameMs * 100) / 100,
+      pacingTier: this.pacingTier,
+      targetFrameMs: Math.round(targetFrameMs * 10) / 10,
+      skinId: this.catBreed,
+      isCompanion: Boolean(companion),
+      layerCount,
+      activeActions,
+      tier,
+    };
+  }
   private sleepTrimSent = false;
   public onDeepSleep: (() => void) | null = null;
   public onInteractionSync: ((ev: PetInteractionEvent) => void) | null = null;
@@ -2772,6 +2827,25 @@ export class KuroCatEngine {
     this.lastRenderPerfMs = workStart;
     this.update(dt, now);
     this.render();
+    const frameWorkMs = performance.now() - workStart;
+    if (this.perfWindowStartMs === 0) {
+      this.perfWindowStartMs = now;
+    }
+    this.perfFrameCount += 1;
+    this.perfWorkSumMs += frameWorkMs;
+    if (frameWorkMs > this.perfWorkMaxMs) {
+      this.perfWorkMaxMs = frameWorkMs;
+    }
+    const perfElapsed = now - this.perfWindowStartMs;
+    if (perfElapsed >= 900) {
+      this.perfFps = (this.perfFrameCount * 1000) / perfElapsed;
+      this.perfAvgFrameMs = this.perfWorkSumMs / Math.max(1, this.perfFrameCount);
+      this.perfMaxFrameMs = this.perfWorkMaxMs;
+      this.perfFrameCount = 0;
+      this.perfWorkSumMs = 0;
+      this.perfWorkMaxMs = 0;
+      this.perfWindowStartMs = now;
+    }
     this.onAfterRender?.();
 
     if (this.rafId !== frameId) return;

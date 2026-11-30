@@ -1,4 +1,10 @@
 import type { CompanionLayout, CompanionRenderer } from '../../../src/companionPlugin';
+import { drawStyledArm, drawStyledEdgePeekHands } from '../../kit';
+import {
+  DEFAULT_FEIFEI_OUTFIT,
+  FEIFEI_OUTFIT_PRESETS,
+  type FeiFeiOutfitStyle,
+} from './outfit';
 import {
   DEFAULT_CUSTOM_FACE,
   DEFAULT_FACE_STUDIO_CONFIG,
@@ -86,6 +92,12 @@ function resolveFeiFeiLayoutMetrics(layout: DaFeiYuLayout) {
     maxMouseReachBonus: 0,
   };
 }
+
+export {
+  DEFAULT_FEIFEI_OUTFIT,
+  FEIFEI_OUTFIT_PRESETS,
+  type FeiFeiOutfitStyle,
+};
 
 export {
   DEFAULT_CUSTOM_FACE,
@@ -495,9 +507,47 @@ export class FeiFeiRenderer implements CompanionRenderer {
   private poseOverride: FeiFeiPoseOverride = 'auto';
   private expressionOverride: FeiFeiExpressionOverride = 'auto';
   private idleActivityOverride: FeiFeiIdleActivityOverride = 'auto';
+  private outfit: FeiFeiOutfitStyle;
 
-  constructor(private readonly spriteUrls: FeiFeiSpriteUrls) {
+  constructor(
+    private readonly spriteUrls: FeiFeiSpriteUrls,
+    outfit?: Partial<FeiFeiOutfitStyle>,
+  ) {
     // Sprites are lazy-loaded on first render so non-FeiFei skins never decode 5 PNGs into RAM.
+    this.outfit = {
+      ...DEFAULT_FEIFEI_OUTFIT,
+      ...(outfit ?? {}),
+      shoulderRuffle: {
+        ...DEFAULT_FEIFEI_OUTFIT.shoulderRuffle,
+        ...(outfit?.shoulderRuffle ?? {}),
+      } as FeiFeiOutfitStyle['shoulderRuffle'],
+    };
+  }
+
+  public getOutfit(): FeiFeiOutfitStyle {
+    return { ...this.outfit };
+  }
+
+  public setOutfit(patch: Partial<FeiFeiOutfitStyle>): FeiFeiOutfitStyle {
+    const prevRuffle = this.outfit.shoulderRuffle;
+    this.outfit = {
+      ...this.outfit,
+      ...patch,
+      shoulderRuffle: patch.shoulderRuffle
+        ? { ...this.outfit.shoulderRuffle, ...patch.shoulderRuffle }
+        : this.outfit.shoulderRuffle,
+    };
+    if (patch.shoulderRuffle !== undefined && patch.shoulderRuffle !== prevRuffle) {
+      this.overlaysReady = false;
+    }
+    return this.getOutfit();
+  }
+
+  public resetOutfit(): FeiFeiOutfitStyle {
+    return this.setOutfit({
+      ...DEFAULT_FEIFEI_OUTFIT,
+      shoulderRuffle: { ...DEFAULT_FEIFEI_OUTFIT.shoulderRuffle! },
+    });
   }
 
   private ensureSprites(): Record<'idle' | 'blink' | 'shy' | 'happy', HTMLImageElement> {
@@ -2149,8 +2199,9 @@ export class FeiFeiRenderer implements CompanionRenderer {
     if (!idleImg.complete || idleImg.naturalWidth <= 0) return false;
     this.overlaysReady = true;
 
+    let src: HTMLCanvasElement | null = null;
     try {
-      const src = document.createElement('canvas');
+      src = document.createElement('canvas');
       src.width = SPRITE_W;
       src.height = SPRITE_H;
       const sctx = src.getContext('2d', { willReadFrequently: true });
@@ -2233,116 +2284,128 @@ export class FeiFeiRenderer implements CompanionRenderer {
       faceCanvas.getContext('2d')?.putImageData(faceData, 0, 0);
       this.blankFaceCanvas = faceCanvas;
 
-      // 3) Hand-drawn left & right shoulder lace ruffles extracted directly from `feifei_idle.png`:
-      //    - `shoulderRufflesCanvas`: full wing ruffles (y=151..196) for outward/downward typing & mouse arms
-      //    - `shoulderCapsCanvas`: feathered upper-outer shoulder crests only (y=151..169) for arms folding
-      //      inward in front of the chest (milk, lollipop, sleep) so forearms & cuffs are never sliced!
-      const ruffleCanvas = document.createElement('canvas');
-      ruffleCanvas.width = SPRITE_W;
-      ruffleCanvas.height = SPRITE_H;
-      const capCanvas = document.createElement('canvas');
-      capCanvas.width = SPRITE_W;
-      capCanvas.height = SPRITE_H;
-      const rctx = ruffleCanvas.getContext('2d');
-      const cctx = capCanvas.getContext('2d');
-      if (rctx && cctx) {
-        const ruffleImg = rctx.createImageData(SPRITE_W, SPRITE_H);
-        const capImg = cctx.createImageData(SPRITE_W, SPRITE_H);
-        const rdata = ruffleImg.data;
-        const cdata = capImg.data;
-        const isInk = (x: number, y: number): boolean => {
-          const i = (y * SPRITE_W + x) * 4;
-          const r = base[i];
-          const g = base[i + 1];
-          const b = base[i + 2];
-          const a = base[i + 3];
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          return a > 110 && lum < 178 && r >= b - 4;
-        };
+      // 3) Optional hand-drawn left & right shoulder lace ruffles extracted directly from `feifei_idle.png`:
+      //    Controlled by `this.outfit.shoulderRuffle` so flat-shoulder/cool-colored outfits can opt out cleanly.
+      const ruffleCfg = this.outfit.shoulderRuffle;
+      if (ruffleCfg?.enabled === false) {
+        this.shoulderRufflesCanvas = null;
+        this.shoulderCapsCanvas = null;
+      } else {
+        const ruffleYMin = ruffleCfg?.yMin ?? 151;
+        const ruffleYMax = ruffleCfg?.yMax ?? 196;
+        const warmInkOnly = ruffleCfg?.warmInkOnly !== false;
+        const ruffleCanvas = document.createElement('canvas');
+        ruffleCanvas.width = SPRITE_W;
+        ruffleCanvas.height = SPRITE_H;
+        const capCanvas = document.createElement('canvas');
+        capCanvas.width = SPRITE_W;
+        capCanvas.height = SPRITE_H;
+        const rctx = ruffleCanvas.getContext('2d');
+        const cctx = capCanvas.getContext('2d');
+        if (rctx && cctx) {
+          const ruffleImg = rctx.createImageData(SPRITE_W, SPRITE_H);
+          const capImg = cctx.createImageData(SPRITE_W, SPRITE_H);
+          const rdata = ruffleImg.data;
+          const cdata = capImg.data;
+          const isInk = (x: number, y: number): boolean => {
+            const i = (y * SPRITE_W + x) * 4;
+            const r = base[i];
+            const g = base[i + 1];
+            const b = base[i + 2];
+            const a = base[i + 3];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            return a > 110 && lum < 178 && (!warmInkOnly || r >= b - 4);
+          };
 
-        for (const side of [-1, 1] as const) {
-          const outerX = new Map<number, number>();
-          for (let y = 151; y <= 196; y++) {
-            if (side === -1) {
-              const xMin = y < 184 ? 72 : y < 192 ? 75 : 79;
-              for (let x = xMin; x < 89; x++) {
+          for (const side of [-1, 1] as const) {
+            const outerX = new Map<number, number>();
+            for (let y = ruffleYMin; y <= ruffleYMax; y++) {
+              if (side === -1) {
+                const xMin = y < 184 ? 72 : y < 192 ? 75 : 79;
+                for (let x = xMin; x < 89; x++) {
+                  if (isInk(x, y)) {
+                    outerX.set(y, x);
+                    break;
+                  }
+                }
+              } else {
+                const xMax = y < 184 ? 168 : y < 192 ? 165 : 161;
+                for (let x = xMax; x > 151; x--) {
+                  if (isInk(x, y)) {
+                    outerX.set(y, x);
+                    break;
+                  }
+                }
+              }
+            }
+
+            const topY = new Map<number, number>();
+            const xStart = side === -1 ? 72 : 149;
+            const xEnd = side === -1 ? 91 : 168;
+            for (let x = xStart; x <= xEnd; x++) {
+              for (let y = ruffleYMin; y < 170; y++) {
                 if (isInk(x, y)) {
-                  outerX.set(y, x);
+                  topY.set(x, y);
                   break;
                 }
               }
-            } else {
-              const xMax = y < 184 ? 168 : y < 192 ? 165 : 161;
-              for (let x = xMax; x > 151; x--) {
-                if (isInk(x, y)) {
-                  outerX.set(y, x);
-                  break;
+            }
+
+            for (let y = ruffleYMin; y <= ruffleYMax; y++) {
+              const ox = outerX.get(y);
+              if (ox === undefined) continue;
+              const x0 = side === -1 ? ox : 149;
+              const x1 = side === -1 ? 91 : ox;
+              for (let x = x0; x <= x1; x++) {
+                const ty = topY.get(x);
+                if (ty === undefined || y < ty) continue;
+                const i = (y * SPRITE_W + x) * 4;
+                let fade = 1.0;
+                if (side === -1 && x >= 89) {
+                  fade *= Math.max(0, (91.5 - x) / 3.0);
+                } else if (side === 1 && x <= 151) {
+                  fade *= Math.max(0, (x - 148.5) / 3.0);
+                }
+                if (y >= ruffleYMax - 4) {
+                  fade *= Math.max(0, (ruffleYMax + 1.0 - y) / 5.0);
+                }
+                rdata[i] = base[i];
+                rdata[i + 1] = base[i + 1];
+                rdata[i + 2] = base[i + 2];
+                rdata[i + 3] = Math.round(base[i + 3] * fade);
+
+                // Crisp top shoulder ruffle lobe for inward-folded chest poses:
+                // stays razor-sharp with no foggy white blur over sleeves while letting bent elbows & forearms clear cleanly!
+                if (y <= 172) {
+                  let capFade = fade;
+                  if (y >= 170) {
+                    capFade *= Math.max(0, (172.5 - y) / 3.0);
+                  }
+                  if (capFade > 0.005) {
+                    cdata[i] = base[i];
+                    cdata[i + 1] = base[i + 1];
+                    cdata[i + 2] = base[i + 2];
+                    cdata[i + 3] = Math.round(base[i + 3] * capFade);
+                  }
                 }
               }
             }
           }
-
-          const topY = new Map<number, number>();
-          const xStart = side === -1 ? 72 : 149;
-          const xEnd = side === -1 ? 91 : 168;
-          for (let x = xStart; x <= xEnd; x++) {
-            for (let y = 151; y < 170; y++) {
-              if (isInk(x, y)) {
-                topY.set(x, y);
-                break;
-              }
-            }
-          }
-
-          for (let y = 151; y <= 196; y++) {
-            const ox = outerX.get(y);
-            if (ox === undefined) continue;
-            const x0 = side === -1 ? ox : 149;
-            const x1 = side === -1 ? 91 : ox;
-            for (let x = x0; x <= x1; x++) {
-              const ty = topY.get(x);
-              if (ty === undefined || y < ty) continue;
-              const i = (y * SPRITE_W + x) * 4;
-              let fade = 1.0;
-              if (side === -1 && x >= 89) {
-                fade *= Math.max(0, (91.5 - x) / 3.0);
-              } else if (side === 1 && x <= 151) {
-                fade *= Math.max(0, (x - 148.5) / 3.0);
-              }
-              if (y >= 192) {
-                fade *= Math.max(0, (197.0 - y) / 5.0);
-              }
-              rdata[i] = base[i];
-              rdata[i + 1] = base[i + 1];
-              rdata[i + 2] = base[i + 2];
-              rdata[i + 3] = Math.round(base[i + 3] * fade);
-
-              // Crisp top shoulder ruffle lobe (y=151..171) for inward-folded chest poses:
-              // stays razor-sharp with no foggy white blur over sleeves while letting bent elbows & forearms clear cleanly!
-              if (y <= 172) {
-                let capFade = fade;
-                if (y >= 170) {
-                  capFade *= Math.max(0, (172.5 - y) / 3.0);
-                }
-                if (capFade > 0.005) {
-                  cdata[i] = base[i];
-                  cdata[i + 1] = base[i + 1];
-                  cdata[i + 2] = base[i + 2];
-                  cdata[i + 3] = Math.round(base[i + 3] * capFade);
-                }
-              }
-            }
-          }
+          rctx.putImageData(ruffleImg, 0, 0);
+          cctx.putImageData(capImg, 0, 0);
+          this.shoulderRufflesCanvas = ruffleCanvas;
+          this.shoulderCapsCanvas = capCanvas;
         }
-        rctx.putImageData(ruffleImg, 0, 0);
-        cctx.putImageData(capImg, 0, 0);
-        this.shoulderRufflesCanvas = ruffleCanvas;
-        this.shoulderCapsCanvas = capCanvas;
       }
 
       return true;
     } catch {
       return false;
+    } finally {
+      if (src) {
+        src.width = 0;
+        src.height = 0;
+      }
     }
   }
 
@@ -4761,8 +4824,8 @@ export class FeiFeiRenderer implements CompanionRenderer {
   }
 
   /**
-   * Outward-curving (or straight/adjustable) chibi pastel-pink ruffled sleeve + cream lace cuff + pure round chibi hand.
-   * `armBend > 0` bows the left arm outward-left and right arm outward-right smoothly across all 360° poses.
+   * Outward-curving (or straight/adjustable) outfit-styled chibi sleeve + cuff + round chibi hand.
+   * Delegates to the shared `drawStyledArm` in `plugins/kit/` using `this.outfit` so outfit swaps require zero renderer code changes.
    */
   private drawChubbyPinkArm(
     ctx: CanvasRenderingContext2D,
@@ -4776,196 +4839,17 @@ export class FeiFeiRenderer implements CompanionRenderer {
     bendOverride?: number,
     part: 'full' | 'sleeve' | 'sleeve_and_cuff' | 'cuff_and_hand' | 'hand' = 'full',
   ): { cx: number; cy: number; px: number; py: number } {
-    const drawSleeve = part === 'full' || part === 'sleeve' || part === 'sleeve_and_cuff';
-    const drawCuff = part === 'full' || part === 'sleeve_and_cuff' || part === 'cuff_and_hand';
-    const drawHand = part === 'full' || part === 'cuff_and_hand' || part === 'hand';
-    const th = this.tuning.armThickness;
-    const hs = this.tuning.handScale;
-    const dx = targetX - sx;
-    const dy = targetY - sy;
-    const rawLen = Math.max(1, Math.hypot(dx, dy));
-    const len = Math.min(rawLen, maxLen);
-    const ux = dx / rawLen;
-    const uy = dy / rawLen;
-    const px = sx + ux * len;
-    const py = sy + uy * len;
-
-    // Smooth outward normal: left arm bows outward-left/down (-X,+Y), right arm bows outward-right/down (+X,+Y)
-    const outSign = side === 'left' ? -1 : 1;
-    const n1x = -uy;
-    const n1y = ux;
-    const refDot = n1x * (outSign * 0.78) + n1y * 0.62;
-    const bendDir = Math.tanh(refDot / 0.22);
-    const outX = n1x * bendDir;
-    const outY = n1y * bendDir;
-
-    // Quadratic Bézier spine S -> C -> P where B(0.5) bows outward by `bendPx` (forms natural bent elbow!)
-    const bendPx =
-      bendOverride !== undefined
-        ? bendOverride
-        : this.tuning.armBend * Math.min(1.18, len / 52);
-    const mx = (sx + px) * 0.5;
-    const my = (sy + py) * 0.5;
-    const cx = mx + outX * (bendPx * 2.0);
-    const cy = my + outY * (bendPx * 2.0);
-
-    const evalSpine = (t: number) => {
-      const omt = 1 - t;
-      const bx = omt * omt * sx + 2 * omt * t * cx + t * t * px;
-      const by = omt * omt * sy + 2 * omt * t * cy + t * t * py;
-      const txRaw = 2 * omt * (cx - sx) + 2 * t * (px - cx);
-      const tyRaw = 2 * omt * (cy - sy) + 2 * t * (py - cy);
-      const tNorm = Math.max(0.001, Math.hypot(txRaw, tyRaw));
-      return {
-        x: bx,
-        y: by,
-        tx: txRaw / tNorm,
-        ty: tyRaw / tNorm,
-        ang: Math.atan2(tyRaw, txRaw),
-      };
-    };
-
-    // Approximate true curved arc length so lace cuffs hug the wrist cleanly even on tight bent elbows!
-    const polyLen = Math.hypot(cx - sx, cy - sy) + Math.hypot(px - cx, py - cy);
-    const arcLen = len * 0.45 + polyLen * 0.55;
-    const wristDist = Math.max(10 * Math.min(1, th), arcLen - 8.8 * hs);
-    const tWrist = Math.max(0.32, Math.min(0.92, wristDist / Math.max(1, arcLen)));
-    const wristPt = evalSpine(tWrist);
-    const endPt = evalSpine(1);
-
-    const rSh = 8.0 * th;
-    const rCuff = 11.4 * th;
-    const wx = wristPt.x;
-    const wy = wristPt.y;
-
-    // Sample smooth ribbon edges along the curved spine so bent elbows stay plush & completely pinch-free
-    const SEG = 10;
-    const leftEdge: Array<{ x: number; y: number }> = [];
-    const rightEdge: Array<{ x: number; y: number }> = [];
-    for (let i = 0; i <= SEG; i++) {
-      const u = i / SEG;
-      const pt = evalSpine(u * tWrist);
-      const nx = -pt.ty;
-      const ny = pt.tx;
-      const puff = Math.sin(u * Math.PI) * 1.2 * th;
-      const rad = rSh + (rCuff - rSh) * u + puff;
-      leftEdge.push({ x: pt.x + nx * rad, y: pt.y + ny * rad });
-      rightEdge.push({ x: pt.x - nx * rad, y: pt.y - ny * rad });
-    }
-
-    ctx.save();
-    if (drawSleeve) {
-      const grad = ctx.createLinearGradient(sx, sy, wx, wy);
-      grad.addColorStop(0, '#e398ab');
-      grad.addColorStop(0.18, '#f4b5c2');
-      grad.addColorStop(0.62, '#fad0d8');
-      grad.addColorStop(1, '#f2adbc');
-
-      ctx.beginPath();
-      ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
-      for (let i = 1; i <= SEG; i++) {
-        ctx.lineTo(leftEdge[i].x, leftEdge[i].y);
-      }
-      for (let i = SEG; i >= 0; i--) {
-        ctx.lineTo(rightEdge[i].x, rightEdge[i].y);
-      }
-      ctx.closePath();
-      ctx.fillStyle = grad;
-      ctx.fill();
-
-      ctx.beginPath();
-      ctx.arc(sx, sy, rSh, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#6d473d';
-      ctx.lineWidth = 2.2;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
-      for (let i = 1; i <= SEG; i++) {
-        ctx.lineTo(leftEdge[i].x, leftEdge[i].y);
-      }
-      ctx.moveTo(rightEdge[0].x, rightEdge[0].y);
-      for (let i = 1; i <= SEG; i++) {
-        ctx.lineTo(rightEdge[i].x, rightEdge[i].y);
-      }
-      ctx.stroke();
-
-      // Delicate white lace ribbon line & pearl dot just above the cuff (follows curved sleeve tangent)
-      const trimDist = Math.max(6, wristDist - 5.5 * th);
-      const tTrim = Math.max(0.20, Math.min(tWrist - 0.04, trimDist / Math.max(1, arcLen)));
-      const trimPt = evalSpine(tTrim);
-      ctx.save();
-      ctx.translate(trimPt.x, trimPt.y);
-      ctx.rotate(trimPt.ang + Math.PI / 2);
-      ctx.strokeStyle = 'rgba(255, 248, 245, 0.90)';
-      ctx.lineWidth = 1.6 * Math.sqrt(th);
-      ctx.beginPath();
-      ctx.moveTo(-rCuff + 2.2 * th, 0);
-      ctx.lineTo(rCuff - 2.2 * th, 0);
-      ctx.stroke();
-      ctx.fillStyle = '#fff9f5';
-      ctx.beginPath();
-      ctx.arc(0, 0, 1.5 * th, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    if (drawCuff) {
-      // 5-scallop cream-white lace cuff aligned with wrist curve tangent
-      ctx.save();
-      ctx.translate(wx, wy);
-      ctx.rotate(wristPt.ang + Math.PI / 2);
-      ctx.fillStyle = '#fff9f5';
-      ctx.strokeStyle = '#6d473d';
-      ctx.lineWidth = 1.75;
-      for (let i = -2; i <= 2; i++) {
-        ctx.beginPath();
-        ctx.arc(i * 4.3 * th, 0, 4.6 * th, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.ellipse(0, -0.5 * th, 9.8 * th, 3.5 * th, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    if (drawHand) {
-      // Pure round chibi hand aligned with end tangent
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(endPt.ang);
-      ctx.fillStyle = '#fee2d0';
-      ctx.strokeStyle = '#6d473d';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.ellipse(
-        0,
-        0,
-        8.4 * hs * (1 + squash * 0.14),
-        8.2 * hs * (1 - squash * 0.10),
-        0,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.beginPath();
-      ctx.arc(-2.2 * hs, -2.2 * hs, 2.3 * hs, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-    ctx.restore();
-
-    return { cx, cy, px, py };
+    return drawStyledArm(
+      ctx,
+      { sx, sy, targetX, targetY, side, squash, maxLen, bendOverride, part },
+      this.outfit,
+      this.tuning,
+    );
   }
 
   /**
-   * Draws two adorable FeiFei pastel-pink ruffled lace hands gripping flush around
-   * the vertical left/right screen edge while peeking out in Edge-Peek mode.
+   * Draws two outfit-styled chibi hands gripping flush around the vertical left/right screen edge
+   * while peeking out in Edge-Peek mode.
    */
   public renderEdgePeekHands(
     ctx: CanvasRenderingContext2D,
@@ -4975,106 +4859,6 @@ export class FeiFeiRenderer implements CompanionRenderer {
     peekP: number,
     now: number,
   ): void {
-    const alpha = Math.max(0, Math.min(1, (peekP - 0.22) / 0.38));
-    if (alpha <= 0.001) return;
-
-    const dir = isLeft ? 1 : -1;
-    const slide = (1 - Math.min(1, peekP)) * 24;
-
-    ctx.save();
-    ctx.globalAlpha *= alpha;
-
-    for (const side of [-1, 1] as const) {
-      const bob = Math.sin(now * 0.0032 + (side < 0 ? 0 : Math.PI)) * 1.4;
-      const py = midY + side * 72 + bob;
-      const anchorX = edgeX - dir * slide;
-
-      ctx.save();
-      ctx.translate(anchorX, py);
-      ctx.scale(dir, 1);
-
-      // Subtle soft shadow behind the gripping chibi hand & lace cuff
-      ctx.fillStyle = 'rgba(109, 71, 61, 0.14)';
-      ctx.beginPath();
-      ctx.ellipse(12.8, 2.2, 10.6, 8.2, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 1) Pastel-pink ruffled sleeve stub emerging from behind the vertical screen border
-      const sleeveGrad = ctx.createLinearGradient(-18, 0, 5.2, 0);
-      sleeveGrad.addColorStop(0, '#f4b5c2');
-      sleeveGrad.addColorStop(0.55, '#fad0d8');
-      sleeveGrad.addColorStop(1, '#f2adbc');
-
-      ctx.fillStyle = sleeveGrad;
-      ctx.beginPath();
-      ctx.moveTo(-18, -9.2);
-      ctx.quadraticCurveTo(-4, -10.0, 5.2, -11.2);
-      ctx.lineTo(5.2, 11.2);
-      ctx.quadraticCurveTo(-4, 10.0, -18, 9.2);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#6d473d';
-      ctx.lineWidth = 2.1;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-18, -9.2);
-      ctx.quadraticCurveTo(-4, -10.0, 5.2, -11.2);
-      ctx.moveTo(-18, 9.2);
-      ctx.quadraticCurveTo(-4, 10.0, 5.2, 11.2);
-      ctx.stroke();
-
-      // Delicate white ribbon trim + pearl dot
-      ctx.strokeStyle = 'rgba(255, 248, 245, 0.92)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(2.0, -9.2);
-      ctx.lineTo(2.0, 9.2);
-      ctx.stroke();
-      ctx.fillStyle = '#fff9f5';
-      ctx.beginPath();
-      ctx.arc(2.0, 0, 1.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 2) Scalloped cream-white lace cuff flush along the border edge
-      ctx.fillStyle = '#fff9f5';
-      ctx.strokeStyle = '#6d473d';
-      ctx.lineWidth = 1.75;
-      for (let i = -2; i <= 2; i++) {
-        ctx.beginPath();
-        ctx.arc(6.6, i * 4.2, 4.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-      ctx.beginPath();
-      ctx.ellipse(6.1, 0, 3.2, 9.4, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // 3) Plump round warm-peach chibi hand gripping inward onto the screen
-      ctx.fillStyle = '#fee2d0';
-      ctx.strokeStyle = '#6d473d';
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.ellipse(14.0, 0, 8.2, 7.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Soft warm blush shade on the lower curve of the hand
-      ctx.fillStyle = 'rgba(244, 139, 130, 0.22)';
-      ctx.beginPath();
-      ctx.ellipse(14.8, 3.0, 5.2, 2.4, 0.12, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Glossy white highlight dot
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
-      ctx.beginPath();
-      ctx.arc(12.0, -2.3, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.restore();
-    }
-
-    ctx.restore();
+    drawStyledEdgePeekHands(ctx, edgeX, midY, isLeft, peekP, now, this.outfit);
   }
 }

@@ -2195,6 +2195,49 @@ async function bootstrap(): Promise<void> {
     void openTailPicker();
   });
 
+  const perfHudEl = document.getElementById('perf-hud-pill') as HTMLDivElement | null;
+  let perfHudTimer: number | null = null;
+  const buildFrontendPerfSnapshot = () => {
+    const snap = engine.getPerfSnapshot();
+    return {
+      ...snap,
+      renderMode: active3d ? '3d' : '2d',
+    };
+  };
+  const updatePerfHudText = () => {
+    if (!perfHudEl) return;
+    const snap = buildFrontendPerfSnapshot();
+    const parts = [
+      `${snap.fps.toFixed(0)} FPS`,
+      `${snap.frameMs.toFixed(1)}ms`,
+      snap.pacingTier,
+    ];
+    if (snap.layerCount !== null) parts.push(`${snap.layerCount}层`);
+    if (snap.tier !== null && snap.tier > 0) parts.push(`T${snap.tier}`);
+    perfHudEl.textContent = parts.join(' · ');
+    void invoke('report_frontend_perf', { snapshot: snap }).catch(() => {});
+  };
+
+  await listen('kuro-perf-request', () => {
+    const snapshot = buildFrontendPerfSnapshot();
+    void invoke('report_frontend_perf', { snapshot }).catch(() => {});
+  });
+
+  await listen<boolean>('kuro-perf-hud-visible', (ev) => {
+    const show = Boolean(ev.payload);
+    if (perfHudEl) {
+      perfHudEl.classList.toggle('hidden', !show);
+    }
+    if (perfHudTimer !== null) {
+      window.clearInterval(perfHudTimer);
+      perfHudTimer = null;
+    }
+    if (show) {
+      updatePerfHudText();
+      perfHudTimer = window.setInterval(updatePerfHudText, 600);
+    }
+  });
+
   await listen<{ action?: string; flavor?: string }>('kuro-treat-feed', (ev) => {
     if (ev.payload?.action === 'stop') {
       cleanupTreatModeDesktop(true);

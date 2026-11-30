@@ -2906,3 +2906,74 @@ html.win7-ulw-mode .floating-side-menu.scheme-a-menu {
 html.win7-ulw-mode .scheme-a-menu #render-mode-row {
   display: none !important;
 }
+
+/* Release offscreen WebKit GPU backdrop-filter surfaces while the hidden menu window is paused */
+html.menu-paused,
+html.menu-paused * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Floating on-pet performance HUD (pointer-events none, hidden by default) */
+.perf-hud-pill {
+  position: fixed;
+  top: 6px;
+  right: 8px;
+  z-index: 45;
+  pointer-events: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(16, 18, 24, 0.78);
+  border: 1px solid rgba(200, 245, 56, 0.35);
+  color: #e9f5c4;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+/* Control panel Performance Monitor telemetry grid */
+.perf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.perf-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  min-width: 0;
+}
+
+.perf-k {
+  font-size: 10px;
+  color: rgba(226, 232, 240, 0.62);
+}
+
+.perf-v {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f3f7ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.perf-sub {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.8px;
+  color: rgba(203, 213, 225, 0.58);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

@@ -297,6 +297,126 @@ const liveCardBodyEl = document.getElementById('live-card-body') as HTMLDivEleme
 const pluginsCardBodyEl = document.getElementById('plugins-card-body') as HTMLDivElement | null;
 const pluginsCountPillEl = document.getElementById('plugins-count-pill') as HTMLSpanElement | null;
 const pluginsStatusHintEl = document.getElementById('plugins-status-hint') as HTMLDivElement | null;
+const perfCardBodyEl = document.getElementById('perf-card-body') as HTMLDivElement | null;
+const perfFpsPillEl = document.getElementById('perf-fps-pill') as HTMLSpanElement | null;
+const perfValFpsEl = document.getElementById('perf-val-fps') as HTMLElement | null;
+const perfSubTierEl = document.getElementById('perf-sub-tier') as HTMLElement | null;
+const perfValMsEl = document.getElementById('perf-val-ms') as HTMLElement | null;
+const perfSubMaxEl = document.getElementById('perf-sub-max') as HTMLElement | null;
+const perfValCpuEl = document.getElementById('perf-val-cpu') as HTMLElement | null;
+const perfSubCpuEl = document.getElementById('perf-sub-cpu') as HTMLElement | null;
+const perfValMemEl = document.getElementById('perf-val-mem') as HTMLElement | null;
+const perfSubMemEl = document.getElementById('perf-sub-mem') as HTMLElement | null;
+const perfValLayersEl = document.getElementById('perf-val-layers') as HTMLElement | null;
+const perfSubModeEl = document.getElementById('perf-sub-mode') as HTMLElement | null;
+const perfValSkinEl = document.getElementById('perf-val-skin') as HTMLElement | null;
+const perfSubPidEl = document.getElementById('perf-sub-pid') as HTMLElement | null;
+const perfHudBtnLabelEl = document.getElementById('perf-hud-btn-label') as HTMLElement | null;
+
+interface FrontendPerfSnapshot {
+  fps: number;
+  frameMs: number;
+  maxFrameMs: number;
+  pacingTier: string;
+  targetFrameMs: number;
+  skinId: string;
+  isCompanion: boolean;
+  renderMode: string;
+  layerCount: number | null;
+  activeActions: number | null;
+  tier: number | null;
+}
+
+interface ProcessPerfMetrics {
+  hostPid: number;
+  hostCpuPct: number;
+  hostMemMb: number;
+  webkitCpuPct: number;
+  webkitMemMb: number;
+  webkitProcesses: number;
+  totalCpuPct: number;
+  totalMemMb: number;
+  frontend: FrontendPerfSnapshot | null;
+}
+
+let perfMonitorOn = false;
+let perfHudOn = false;
+let perfPollTimer: number | null = null;
+
+function stopPerfPolling(): void {
+  if (perfPollTimer !== null) {
+    window.clearInterval(perfPollTimer);
+    perfPollTimer = null;
+  }
+}
+
+async function pollPerfMetricsOnce(): Promise<void> {
+  if (!perfMonitorOn || document.hidden) return;
+  try {
+    const m = await invoke<ProcessPerfMetrics>('get_perf_metrics');
+    const fe = m.frontend;
+    if (perfFpsPillEl) {
+      perfFpsPillEl.textContent = fe ? `${fe.fps.toFixed(0)} FPS` : `${m.totalCpuPct.toFixed(1)}%`;
+    }
+    if (perfValFpsEl) perfValFpsEl.textContent = fe ? `${fe.fps.toFixed(1)} FPS` : '--';
+    if (perfSubTierEl) {
+      perfSubTierEl.textContent = fe ? `${fe.pacingTier} (${fe.targetFrameMs.toFixed(0)}ms)` : '--';
+    }
+    if (perfValMsEl) perfValMsEl.textContent = fe ? `${fe.frameMs.toFixed(2)} ms` : '--';
+    if (perfSubMaxEl) perfSubMaxEl.textContent = fe ? `峰值 ${fe.maxFrameMs.toFixed(2)} ms` : '峰值 --';
+    if (perfValCpuEl) perfValCpuEl.textContent = `${m.totalCpuPct.toFixed(1)}%`;
+    if (perfSubCpuEl) {
+      perfSubCpuEl.textContent = `宿主 ${m.hostCpuPct.toFixed(1)}% · 渲染 ${m.webkitCpuPct.toFixed(1)}%`;
+    }
+    if (perfValMemEl) perfValMemEl.textContent = `${m.totalMemMb.toFixed(0)} MB`;
+    if (perfSubMemEl) {
+      perfSubMemEl.textContent = `宿主 ${m.hostMemMb.toFixed(0)}M · 渲染 ${m.webkitMemMb.toFixed(0)}M`;
+    }
+    if (perfValLayersEl) {
+      if (fe && fe.layerCount !== null) {
+        perfValLayersEl.textContent = `${fe.layerCount} 层 · ${fe.activeActions ?? 0} 动作`;
+      } else {
+        perfValLayersEl.textContent = fe?.isCompanion ? '2D 伴侣' : (fe?.renderMode?.toUpperCase() ?? '--');
+      }
+    }
+    if (perfSubModeEl) {
+      const tierStr = fe?.tier !== null && fe?.tier !== undefined ? `T${fe.tier}` : '--';
+      perfSubModeEl.textContent = fe ? `${fe.renderMode.toUpperCase()} · ${tierStr}` : '--';
+    }
+    if (perfValSkinEl) perfValSkinEl.textContent = fe?.skinId || settings.catBreed || '--';
+    if (perfSubPidEl) {
+      perfSubPidEl.textContent = `PID ${m.hostPid} (+${m.webkitProcesses} WK)`;
+    }
+  } catch {}
+}
+
+function syncPerfMonitorUI(): void {
+  setToggleSwitch('sw-perf', perfMonitorOn);
+  if (perfCardBodyEl) perfCardBodyEl.classList.toggle('hidden', !perfMonitorOn);
+  if (perfFpsPillEl) perfFpsPillEl.classList.toggle('hidden', !perfMonitorOn);
+  if (perfHudBtnLabelEl) {
+    perfHudBtnLabelEl.textContent = perfHudOn ? '关闭桌面悬浮 HUD' : '开启桌面悬浮 HUD';
+  }
+  stopPerfPolling();
+  if (perfMonitorOn && !document.hidden) {
+    void pollPerfMetricsOnce();
+    perfPollTimer = window.setInterval(() => {
+      void pollPerfMetricsOnce();
+    }, 1000);
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopPerfPolling();
+    setMenuBackdropPaused(true);
+  } else {
+    setMenuBackdropPaused(false);
+    if (perfMonitorOn) {
+      syncPerfMonitorUI();
+    }
+  }
+});
 const btnCheckUpdateEl = document.getElementById('btn-check-update') as HTMLButtonElement | null;
 const lockKbdEl = document.getElementById('lock-kbd') as HTMLElement | null;
 const emotionHotkeysKbdEl = document.getElementById('emotion-hotkeys-kbd') as HTMLElement | null;
@@ -463,9 +583,24 @@ function renderFooterUpdateState(customLabel?: string, ready = false): void {
   }
 }
 
+function setMenuBackdropPaused(paused: boolean): void {
+  document.documentElement.classList.toggle('menu-paused', paused);
+}
+
 function closeMenu(): void {
+  stopPerfPolling();
+  setMenuBackdropPaused(true);
   void invoke('close_context_menu');
 }
+
+window.addEventListener('blur', () => {
+  stopPerfPolling();
+  setMenuBackdropPaused(true);
+});
+
+window.addEventListener('focus', () => {
+  setMenuBackdropPaused(false);
+});
 
 function updateScaleSliderVisual(scaleVal: number): void {
   const pctNum = Math.round(Math.max(20, Math.min(150, scaleVal * 100)));
@@ -1513,6 +1648,15 @@ async function bootstrap(): Promise<void> {
         case 'reload-plugins':
           void invoke('reload_companion_plugins').catch(() => {});
           break;
+        case 'toggle-perf':
+          perfMonitorOn = !perfMonitorOn;
+          syncPerfMonitorUI();
+          break;
+        case 'toggle-perf-hud':
+          perfHudOn = !perfHudOn;
+          void invoke('set_perf_hud_visible', { visible: perfHudOn }).catch(() => {});
+          syncPerfMonitorUI();
+          break;
         case 'toggle-switch-animation':
           void applySettingsPatch({ laoWuHandover: settings.laoWuHandover === false });
           break;
@@ -2109,6 +2253,7 @@ async function bootstrap(): Promise<void> {
   });
 
   await listen('kuro-menu-opened', async () => {
+    setMenuBackdropPaused(false);
     try {
       const [
         latestSettings,
@@ -2152,6 +2297,7 @@ async function bootstrap(): Promise<void> {
         resolvedBackendLocale = resolvedLoc;
       }
       syncUI();
+      syncPerfMonitorUI();
       renderFooterUpdateState();
       if (tabBodyEl) tabBodyEl.scrollTop = 0;
     } catch {}
