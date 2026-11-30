@@ -194,6 +194,10 @@
     "plugins_loaded_count": "已載入 {count} 個",
     "plugins_empty": "未找到外掛 · 請將外掛包放入 companions/ 資料夾"
   },
+  "privacy": {
+    "keys_hidden": "🔒 密碼輸入中 · 已隱藏按鍵",
+    "keys_hidden_dafeiyu": "🔒 非禮勿視 · 已隱藏按鍵"
+  },
   "breeds": {
     "black": "經典小黑貓",
     "ragdoll": "暖奶茶布偶貓",

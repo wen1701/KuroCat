@@ -194,6 +194,10 @@
     "plugins_loaded_count": "{count} cargados",
     "plugins_empty": "Sin complementos · coloca paquetes en companions/"
   },
+  "privacy": {
+    "keys_hidden": "🔒 Contraseña · teclas ocultas",
+    "keys_hidden_dafeiyu": "🔒 No miro · teclas ocultas"
+  },
   "breeds": {
     "black": "Gato Negro",
     "ragdoll": "Ragdoll",

@@ -194,6 +194,10 @@
     "plugins_loaded_count": "Загружено: {count}",
     "plugins_empty": "Плагины не найдены · добавьте пакеты в companions/"
   },
+  "privacy": {
+    "keys_hidden": "🔒 Ввод пароля · клавиши скрыты",
+    "keys_hidden_dafeiyu": "🔒 Ничего не вижу · клавиши скрыты"
+  },
   "breeds": {
     "black": "Чёрный кот",
     "ragdoll": "Рэгдолл",

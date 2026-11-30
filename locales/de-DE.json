@@ -194,6 +194,10 @@
     "plugins_loaded_count": "{count} geladen",
     "plugins_empty": "Keine Plugins gefunden · Pakete in companions/ ablegen"
   },
+  "privacy": {
+    "keys_hidden": "🔒 Passwort · Tasten verborgen",
+    "keys_hidden_dafeiyu": "🔒 Nichts gesehen · Tasten verborgen"
+  },
   "breeds": {
     "black": "Schwarze Katze",
     "ragdoll": "Ragdoll",

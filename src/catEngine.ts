@@ -19,6 +19,7 @@ import {
   type PadPoint,
 } from './trackpad';
 import { catAudio, sampleTailYowlMouth } from './audio';
+import { t } from './i18n';
 import {
   isHumanoidSkin,
   registerCompanionSkinId,
@@ -7914,7 +7915,9 @@ export class KuroCatEngine {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const dots = performance.now() - this.privacyTypingAt < 350 ? ' • • •' : '';
-      const label = isHumanoidSkin(this.catBreed) ? '🔒 非礼勿视 · 已隐藏按键' : '🔒 密码输入中 · 已隐藏按键';
+      const label = t(
+        isHumanoidSkin(this.catBreed) ? 'privacy.keys_hidden_dafeiyu' : 'privacy.keys_hidden',
+      );
       ctx.fillText(label + dots, 0, 0);
       ctx.restore();
     }

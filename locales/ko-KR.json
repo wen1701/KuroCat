@@ -194,6 +194,10 @@
     "plugins_loaded_count": "{count}개 로드됨",
     "plugins_empty": "플러그인이 없습니다 · companions/ 폴더에 넣어주세요"
   },
+  "privacy": {
+    "keys_hidden": "🔒 비밀번호 입력 중 · 키 숨김",
+    "keys_hidden_dafeiyu": "🔒 보지 않아요 · 키 숨김"
+  },
   "breeds": {
     "black": "검은 고양이",
     "ragdoll": "랙돌",

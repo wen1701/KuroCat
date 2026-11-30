@@ -194,6 +194,10 @@
     "plugins_loaded_count": "{count} loaded",
     "plugins_empty": "No plugins found · drop packs into companions/"
   },
+  "privacy": {
+    "keys_hidden": "🔒 Password entry · keys hidden",
+    "keys_hidden_dafeiyu": "🔒 See no evil · keys hidden"
+  },
   "breeds": {
     "black": "Black Cat",
     "ragdoll": "Ragdoll",
