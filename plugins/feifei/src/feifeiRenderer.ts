@@ -1,5 +1,12 @@
 import type { CompanionLayout, CompanionRenderer } from '../../../src/companionPlugin';
-import { drawStyledArm, drawStyledEdgePeekHands } from '../../kit';
+import {
+  computeNaturalHangingElbow,
+  computeTwoBoneElbow,
+  drawBentStyledArm,
+  drawStyledArm,
+  drawStyledEdgePeekHands,
+  type BentArmDrawPart,
+} from '../../kit';
 import {
   DEFAULT_FEIFEI_OUTFIT,
   FEIFEI_OUTFIT_PRESETS,
@@ -178,6 +185,7 @@ export type FeiFeiExpressionOverride = 'auto' | FeiFeiExpressionId;
 
 export type FeiFeiIdleActivity = 'none' | 'sleep' | 'draw' | 'lollipop' | 'milk';
 export type FeiFeiIdleActivityOverride = 'auto' | 'sleep' | 'draw' | 'lollipop' | 'milk';
+export type FeiFeiLollipopPhaseOverride = 'auto' | 'rest' | 'lick';
 
 export interface FeiFeiExpressionOption {
   id: FeiFeiExpressionId;
@@ -285,18 +293,36 @@ export interface FeiFeiTuningConfig {
   bodyOffsetY: number;
   /** 角色身体整体缩放倍率 */
   bodyScale: number;
+  /** 棒棒糖肘部下沉高度（px，越大越往下靠腰部） */
+  lollipopElbowDropY: number;
+  /** 棒棒糖肘部外展偏移（px，正值外展，0/负值贴近身体） */
+  lollipopElbowFlareX: number;
+  /** 棒棒糖欣赏态手部横移（px，相对嘴巴） */
+  lollipopRestX: number;
+  /** 棒棒糖欣赏态手部纵移（px，相对嘴巴） */
+  lollipopRestY: number;
+  /** 棒棒糖贴嘴嘬态手部横移（px，相对嘴巴） */
+  lollipopLickX: number;
+  /** 棒棒糖贴嘴嘬态手部纵移（px，相对嘴巴） */
+  lollipopLickY: number;
+  /** 打瞌睡双臂外弯弧度（px，越大越明显先外弯再内收） */
+  sleepArmBend: number;
+  /** 喝奶双臂肘部下沉高度（px） */
+  milkElbowDropY: number;
+  /** 喝奶双臂肘部外展偏移（px） */
+  milkElbowFlareX: number;
   /** 是否在画布上显示肩膀轴心辅助十字 */
   showPivotGizmo: boolean;
 }
 
 export const DEFAULT_FEIFEI_TUNING: Readonly<FeiFeiTuningConfig> = {
-  pivotYOffset: -2.0,
+  pivotYOffset: -2,
   pivotXSpread: 2.5,
-  idleArmLen: 56,
+  idleArmLen: 57,
   idleArmSpread: 12,
-  armBend: 3,
+  armBend: 5,
   typingMaxReach: 78,
-  happyArmLen: 65,
+  happyArmLen: 63,
   mouseMaxReach: 112,
   mouseGripOffsetY: 0,
   mouseGripOffsetX: 0,
@@ -306,6 +332,15 @@ export const DEFAULT_FEIFEI_TUNING: Readonly<FeiFeiTuningConfig> = {
   eyeFollowGain: 1,
   bodyOffsetY: 0,
   bodyScale: 0.95,
+  lollipopElbowDropY: 26.5,
+  lollipopElbowFlareX: 11.5,
+  lollipopRestX: 28,
+  lollipopRestY: 48.5,
+  lollipopLickX: 15,
+  lollipopLickY: 41,
+  sleepArmBend: 12.5,
+  milkElbowDropY: 27.5,
+  milkElbowFlareX: 7,
   showPivotGizmo: false,
 };
 
@@ -336,6 +371,15 @@ function sanitizeFeiFeiTuning(
     eyeFollowGain: clampNum(raw.eyeFollowGain, 0, 2.20, base.eyeFollowGain),
     bodyOffsetY: clampNum(raw.bodyOffsetY, -40, 40, base.bodyOffsetY),
     bodyScale: clampNum(raw.bodyScale, 0.78, 1.28, base.bodyScale),
+    lollipopElbowDropY: clampNum(raw.lollipopElbowDropY, 16, 58, base.lollipopElbowDropY),
+    lollipopElbowFlareX: clampNum(raw.lollipopElbowFlareX, -16, 24, base.lollipopElbowFlareX),
+    lollipopRestX: clampNum(raw.lollipopRestX, 4, 56, base.lollipopRestX),
+    lollipopRestY: clampNum(raw.lollipopRestY, 28, 84, base.lollipopRestY),
+    lollipopLickX: clampNum(raw.lollipopLickX, 0, 36, base.lollipopLickX),
+    lollipopLickY: clampNum(raw.lollipopLickY, 20, 66, base.lollipopLickY),
+    sleepArmBend: clampNum(raw.sleepArmBend, 0, 24, base.sleepArmBend),
+    milkElbowDropY: clampNum(raw.milkElbowDropY, 16, 54, base.milkElbowDropY),
+    milkElbowFlareX: clampNum(raw.milkElbowFlareX, -12, 26, base.milkElbowFlareX),
     showPivotGizmo:
       typeof raw.showPivotGizmo === 'boolean' ? raw.showPivotGizmo : base.showPivotGizmo,
   };
@@ -507,6 +551,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
   private poseOverride: FeiFeiPoseOverride = 'auto';
   private expressionOverride: FeiFeiExpressionOverride = 'auto';
   private idleActivityOverride: FeiFeiIdleActivityOverride = 'auto';
+  private lollipopPhaseOverride: FeiFeiLollipopPhaseOverride = 'auto';
   private outfit: FeiFeiOutfitStyle;
 
   constructor(
@@ -810,6 +855,14 @@ export class FeiFeiRenderer implements CompanionRenderer {
     return this.idleActivityOverride;
   }
 
+  public getLollipopPhaseOverride(): FeiFeiLollipopPhaseOverride {
+    return this.lollipopPhaseOverride;
+  }
+
+  public setLollipopPhaseOverride(phase: FeiFeiLollipopPhaseOverride): void {
+    this.lollipopPhaseOverride = phase;
+  }
+
   public setIdleActivityOverride(act: FeiFeiIdleActivityOverride): void {
     const now = performance.now();
     this.idleActivityOverride = act;
@@ -828,6 +881,11 @@ export class FeiFeiRenderer implements CompanionRenderer {
       this.lastDrawRevealCycle = -1;
       this.lastMilkHeartCycle = -1;
       this.lastMilkSuckBeat = -1;
+      // Clear any stale held keys so airplane & hands immediately switch cleanly into the previewed pose
+      this.leftHand.heldVks.clear();
+      this.rightHand.heldVks.clear();
+      this.plane.heldVks.clear();
+      this.plane.releaseAt = now;
     } else {
       this.autoIdleActivity = 'none';
       this.lastInteractionAt = now;
@@ -850,6 +908,10 @@ export class FeiFeiRenderer implements CompanionRenderer {
     this.idleActivityUntil = now + 26000;
     this.lastInteractionAt = now - 60000;
     this.nextSleepZAt = now + 450;
+    this.leftHand.heldVks.clear();
+    this.rightHand.heldVks.clear();
+    this.plane.heldVks.clear();
+    this.plane.releaseAt = now;
   }
 
   /** Interactive demo trigger: alternates between overhead fly-by and 360° aerobatic loop! */
@@ -857,6 +919,10 @@ export class FeiFeiRenderer implements CompanionRenderer {
     const now = performance.now();
     const chosen: 'flyby' | 'loop' = kind ?? (this.plane.demoTrickToggle ? 'loop' : 'flyby');
     this.plane.demoTrickToggle = !this.plane.demoTrickToggle;
+    this.plane.heldVks.clear();
+    this.plane.slapAt = -10000;
+    this.plane.releaseAt = -10000;
+    this.plane.phase = 0;
     this.plane.trickKind = chosen;
     this.plane.trickStartAt = now;
     this.plane.trickDur = chosen === 'loop' ? 1280 : 1380;
@@ -1369,6 +1435,12 @@ export class FeiFeiRenderer implements CompanionRenderer {
   }
 
   private getLollipopCycle(now: number): { cycleIdx: number; lickAmt: number; licking: boolean } {
+    if (this.lollipopPhaseOverride === 'rest') {
+      return { cycleIdx: 0, lickAmt: 0, licking: false };
+    }
+    if (this.lollipopPhaseOverride === 'lick') {
+      return { cycleIdx: 0, lickAmt: 1, licking: true };
+    }
     const elapsed = Math.max(0, now - this.idleActivityStartedAt);
     const cycleIdx = Math.floor(elapsed / 3800);
     const u = (elapsed % 3800) / 3800;
@@ -1916,6 +1988,19 @@ export class FeiFeiRenderer implements CompanionRenderer {
     this.eyeGazeX += (gazeTx - this.eyeGazeX) * gazeLerp;
     this.eyeGazeY += (gazeTy - this.eyeGazeY) * gazeLerp;
 
+    // Auto-clear stale held keys if a keyup event was lost (e.g. screenshot shortcut or window blur),
+    // preventing the escort airplane from getting glued down to the keyboard!
+    if (this.plane.heldVks.size > 0 && now - this.plane.slapAt > 750) {
+      this.plane.heldVks.clear();
+      this.plane.releaseAt = now;
+    }
+    if (this.leftHand.heldVks.size > 0 && now - this.leftHand.lastAt > 2000) {
+      this.leftHand.heldVks.clear();
+    }
+    if (this.rightHand.heldVks.size > 0 && now - this.rightHand.lastAt > 2000) {
+      this.rightHand.heldVks.clear();
+    }
+
     // 2b) Elevated escort toy airplane: high cruising perch + typing boost/wing-wiggle + tier aerobatics + key boop!
     const gPlane = this.computeGeom(now, layout);
     const anchor = gPlane.spritePointToWorld(0.67, 0.42);
@@ -1923,8 +2008,11 @@ export class FeiFeiRenderer implements CompanionRenderer {
     this.plane.wiggleAmp *= Math.exp(-4.8 * dt);
     this.plane.keyBiasX *= Math.exp(-3.0 * dt);
 
-    // Auto-trigger tier-matched aerobatics (Tier 2 fly-by / Tier 3 angry 360° loop!)
+    // Auto-trigger tier-matched aerobatics (Tier 2 fly-by / Tier 3 angry 360° loop / occasional calm sky fly-by!)
     if (!layout.privacyMode && this.plane.phase < 0.08 && this.plane.trickKind === 'none') {
+      if (this.plane.nextAutoTrickAt <= 0) {
+        this.plane.nextAutoTrickAt = now + 7500;
+      }
       if (now >= this.plane.nextAutoTrickAt) {
         if (activeTier === 2) {
           this.plane.trickKind = 'flyby';
@@ -1936,6 +2024,11 @@ export class FeiFeiRenderer implements CompanionRenderer {
           this.plane.trickStartAt = now;
           this.plane.trickDur = 1280;
           this.plane.nextAutoTrickAt = now + 3400;
+        } else if (activeIdleAct !== 'sleep') {
+          this.plane.trickKind = Math.random() < 0.35 ? 'loop' : 'flyby';
+          this.plane.trickStartAt = now;
+          this.plane.trickDur = this.plane.trickKind === 'loop' ? 1320 : 1480;
+          this.plane.nextAutoTrickAt = now + 11000 + Math.random() * 6500;
         }
       }
     }
@@ -1948,7 +2041,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
 
     const cruiseFreq =
       activeIdleAct === 'sleep'
-        ? 0.0016
+        ? 0.0018
         : activeTypingExpr === 't3_big_x'
           ? 0.0068
           : activeIdleAct === 'lollipop' || activeIdleAct === 'milk' || drawState?.phase === 'reveal'
@@ -1957,7 +2050,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
               ? 0.0078
               : isTyping || activeTier === 1
                 ? 0.0054
-                : 0.0032;
+                : 0.0036;
     const drawPeekClose =
       activeIdleAct === 'draw'
         ? (drawState?.phase === 'reveal' ? -4 : -14) * this.idleActivityBlend
@@ -1965,11 +2058,11 @@ export class FeiFeiRenderer implements CompanionRenderer {
     const maxIdleOffX = Math.max(46, Math.min(78, layout.logicalW - 36 - anchor.x));
     const idleBaseY =
       activeIdleAct === 'sleep'
-        ? -24
+        ? -44
         : activeIdleAct === 'draw'
           ? drawState?.phase === 'reveal'
             ? -64
-            : -44
+            : -48
           : -58;
     const boostLift = -this.plane.boost * 11;
     const biasDriftX = this.plane.keyBiasX * 14;
@@ -1978,11 +2071,11 @@ export class FeiFeiRenderer implements CompanionRenderer {
       maxIdleOffX +
       drawPeekClose +
       biasDriftX +
-      Math.sin(this.planeCruisePhase) * (activeIdleAct === 'sleep' ? 3.5 : 8.5 + this.plane.boost * 4);
+      Math.sin(this.planeCruisePhase) * (activeIdleAct === 'sleep' ? 5.0 : 12.5 + this.plane.boost * 4);
     let idleOffY =
       idleBaseY +
       boostLift +
-      Math.sin(this.planeCruisePhase * 2.0) * (activeIdleAct === 'sleep' ? 3.0 : 6.0 + this.plane.boost * 3);
+      Math.sin(this.planeCruisePhase * 2.0) * (activeIdleAct === 'sleep' ? 3.8 : 7.8 + this.plane.boost * 3);
 
     // Tier 3 dizzy: plane circles dizzily above FeiFei's head!
     let customPlaneBank: number | null = null;
@@ -2286,27 +2379,23 @@ export class FeiFeiRenderer implements CompanionRenderer {
 
       // 3) Optional hand-drawn left & right shoulder lace ruffles extracted directly from `feifei_idle.png`:
       //    Controlled by `this.outfit.shoulderRuffle` so flat-shoulder/cool-colored outfits can opt out cleanly.
+      //    Extends slightly across the outer half of each pink pinafore strap so inward-reaching sleeves stay
+      //    100% tucked behind the crisp lace seam without bleeding brown stroke lines over the ruffle!
       const ruffleCfg = this.outfit.shoulderRuffle;
       if (ruffleCfg?.enabled === false) {
         this.shoulderRufflesCanvas = null;
         this.shoulderCapsCanvas = null;
       } else {
         const ruffleYMin = ruffleCfg?.yMin ?? 151;
-        const ruffleYMax = ruffleCfg?.yMax ?? 196;
+        const ruffleYMax = ruffleCfg?.yMax ?? 197;
         const warmInkOnly = ruffleCfg?.warmInkOnly !== false;
         const ruffleCanvas = document.createElement('canvas');
         ruffleCanvas.width = SPRITE_W;
         ruffleCanvas.height = SPRITE_H;
-        const capCanvas = document.createElement('canvas');
-        capCanvas.width = SPRITE_W;
-        capCanvas.height = SPRITE_H;
         const rctx = ruffleCanvas.getContext('2d');
-        const cctx = capCanvas.getContext('2d');
-        if (rctx && cctx) {
+        if (rctx) {
           const ruffleImg = rctx.createImageData(SPRITE_W, SPRITE_H);
-          const capImg = cctx.createImageData(SPRITE_W, SPRITE_H);
           const rdata = ruffleImg.data;
-          const cdata = capImg.data;
           const isInk = (x: number, y: number): boolean => {
             const i = (y * SPRITE_W + x) * 4;
             const r = base[i];
@@ -2322,7 +2411,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
             for (let y = ruffleYMin; y <= ruffleYMax; y++) {
               if (side === -1) {
                 const xMin = y < 184 ? 72 : y < 192 ? 75 : 79;
-                for (let x = xMin; x < 89; x++) {
+                for (let x = xMin; x < 91; x++) {
                   if (isInk(x, y)) {
                     outerX.set(y, x);
                     break;
@@ -2330,7 +2419,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
                 }
               } else {
                 const xMax = y < 184 ? 168 : y < 192 ? 165 : 161;
-                for (let x = xMax; x > 151; x--) {
+                for (let x = xMax; x > 148; x--) {
                   if (isInk(x, y)) {
                     outerX.set(y, x);
                     break;
@@ -2343,7 +2432,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
             const xStart = side === -1 ? 72 : 149;
             const xEnd = side === -1 ? 91 : 168;
             for (let x = xStart; x <= xEnd; x++) {
-              for (let y = ruffleYMin; y < 170; y++) {
+              for (let y = ruffleYMin; y < 172; y++) {
                 if (isInk(x, y)) {
                   topY.set(x, y);
                   break;
@@ -2360,41 +2449,27 @@ export class FeiFeiRenderer implements CompanionRenderer {
                 const ty = topY.get(x);
                 if (ty === undefined || y < ty) continue;
                 const i = (y * SPRITE_W + x) * 4;
+                // Crisp 1px seam right on the outer brown stitch line of the pinafore strap (x=89/150)
+                // and crisp bottom lace tip (ruffleYMax=197) — zero blurry fade smear over the sleeve!
                 let fade = 1.0;
-                if (side === -1 && x >= 89) {
-                  fade *= Math.max(0, (91.5 - x) / 3.0);
-                } else if (side === 1 && x <= 151) {
-                  fade *= Math.max(0, (x - 148.5) / 3.0);
+                if (side === -1 && x >= 89.5) {
+                  fade *= Math.max(0, (90.8 - x) / 1.3);
+                } else if (side === 1 && x <= 150.5) {
+                  fade *= Math.max(0, (x - 149.2) / 1.3);
                 }
-                if (y >= ruffleYMax - 4) {
-                  fade *= Math.max(0, (ruffleYMax + 1.0 - y) / 5.0);
+                if (y >= ruffleYMax - 0.8) {
+                  fade *= Math.max(0, (ruffleYMax + 0.4 - y) / 1.2);
                 }
                 rdata[i] = base[i];
                 rdata[i + 1] = base[i + 1];
                 rdata[i + 2] = base[i + 2];
                 rdata[i + 3] = Math.round(base[i + 3] * fade);
-
-                // Crisp top shoulder ruffle lobe for inward-folded chest poses:
-                // stays razor-sharp with no foggy white blur over sleeves while letting bent elbows & forearms clear cleanly!
-                if (y <= 172) {
-                  let capFade = fade;
-                  if (y >= 170) {
-                    capFade *= Math.max(0, (172.5 - y) / 3.0);
-                  }
-                  if (capFade > 0.005) {
-                    cdata[i] = base[i];
-                    cdata[i + 1] = base[i + 1];
-                    cdata[i + 2] = base[i + 2];
-                    cdata[i + 3] = Math.round(base[i + 3] * capFade);
-                  }
-                }
               }
             }
           }
           rctx.putImageData(ruffleImg, 0, 0);
-          cctx.putImageData(capImg, 0, 0);
           this.shoulderRufflesCanvas = ruffleCanvas;
-          this.shoulderCapsCanvas = capCanvas;
+          this.shoulderCapsCanvas = null;
         }
       }
 
@@ -3483,13 +3558,18 @@ export class FeiFeiRenderer implements CompanionRenderer {
         rTargetY = boardCenter.y + 1;
       }
     } else if (activeIdleAct === 'lollipop') {
+      const bs = g.drawW / SPRITE_W;
       const lick = lollipopCycle ? lollipopCycle.lickAmt : 0;
-      const lickWiggle = lick > 0.5 ? Math.sin(now * 0.013) * 1.8 : 0;
-      const happySway = Math.sin(now * 0.0045) * 3.5;
+      const lickWiggle = lick > 0.5 ? Math.sin(now * 0.013) * 1.8 * bs : 0;
+      const happySway = Math.sin(now * 0.0045) * 3.5 * bs;
       lTargetX = shL.x - idleDx + happySway * 0.4;
       lTargetY = shL.y + idleDy - Math.abs(happySway) * 0.5;
-      rTargetX = mouthW.x + 39 - lick * 20 + lickWiggle;
-      rTargetY = mouthW.y + 47 - lick * 14 + Math.abs(lickWiggle) * 0.4;
+      // Admiring holds lollipop gently in front-right; licking lifts smoothly toward mouth
+      // driven directly by live visual tuner parameters (`lollipopRestX/Y`, `lollipopLickX/Y`).
+      const rxOff = this.tuning.lollipopRestX + (this.tuning.lollipopLickX - this.tuning.lollipopRestX) * lick;
+      const ryOff = this.tuning.lollipopRestY + (this.tuning.lollipopLickY - this.tuning.lollipopRestY) * lick;
+      rTargetX = mouthW.x + rxOff * bs + lickWiggle;
+      rTargetY = mouthW.y + ryOff * bs + Math.abs(lickWiggle) * 0.4;
     } else if (activeIdleAct === 'milk' && milkPose) {
       // Both chubby chibi hands hug the left & right sides of the warm milk bottle!
       lTargetX = milkPose.gripLX;
@@ -3497,11 +3577,12 @@ export class FeiFeiRenderer implements CompanionRenderer {
       rTargetX = milkPose.gripRX;
       rTargetY = milkPose.gripRY;
     } else if (activeIdleAct === 'sleep') {
-      const relax = Math.sin(now * 0.0019) * 1.8;
-      lTargetX = shL.x + 10;
-      lTargetY = shL.y + Math.min(44, this.tuning.idleArmLen * 0.84) + relax;
-      rTargetX = shR.x - 10;
-      rTargetY = shR.y + Math.min(44, this.tuning.idleArmLen * 0.84) + relax;
+      const bs = g.drawW / SPRITE_W;
+      const relax = Math.sin(now * 0.0019) * 1.8 * bs;
+      lTargetX = shL.x + 13 * bs;
+      lTargetY = shL.y + Math.min(45 * bs, this.tuning.idleArmLen * 0.84) + relax;
+      rTargetX = shR.x - 13 * bs;
+      rTargetY = shR.y + Math.min(45 * bs, this.tuning.idleArmLen * 0.84) + relax;
     } else {
       if (mouseMode) {
         const mx = layout.mouseX ?? layout.mouseBtnX;
@@ -3591,46 +3672,51 @@ export class FeiFeiRenderer implements CompanionRenderer {
     let drawnL: { cx: number; cy: number; px: number; py: number };
     let drawnR: { cx: number; cy: number; px: number; py: number };
 
-    const milkBendOverride =
-      this.visualIdleActivity === 'milk' && !layout.privacyMode && this.idleActivityBlend > 0.05
-        ? this.tuning.armBend + 12.8 * this.idleActivityBlend
-        : undefined;
-    const lollipopRightBendOverride =
-      this.visualIdleActivity === 'lollipop' && !layout.privacyMode && this.idleActivityBlend > 0.05
-        ? this.tuning.armBend + 8.5 * this.idleActivityBlend
-        : undefined;
-
+    const bs = g.drawW / SPRITE_W;
     const spritesForRuffle = this.ensureSprites();
     const hasShoulderOverlays = Boolean(
-      this.ensureOverlays(spritesForRuffle.idle) && this.shoulderRufflesCanvas && this.shoulderCapsCanvas,
+      this.ensureOverlays(spritesForRuffle.idle) && this.shoulderRufflesCanvas,
     );
-    const drawHalfOverlay = (
-      side: -1 | 1,
-      fullAlpha: number,
-      capAlpha: number,
-    ) => {
-      if (!hasShoulderOverlays || (fullAlpha <= 0.01 && capAlpha <= 0.01)) return;
+    const drawFullShoulderRuffles = () => {
+      if (!hasShoulderOverlays) return;
       ctx.save();
       ctx.translate(g.charCenterX, g.pivotY);
       ctx.rotate(this.bodyTilt);
       ctx.scale(g.scaleX, g.scaleY);
-      ctx.beginPath();
-      if (side === -1) {
-        ctx.rect(-g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW * 0.5, g.drawH);
-      } else {
-        ctx.rect(0, -g.drawH + g.pivotOff, g.drawW * 0.5, g.drawH);
-      }
-      ctx.clip();
-      if (fullAlpha > 0.01) {
-        ctx.globalAlpha = fullAlpha;
-        ctx.drawImage(this.shoulderRufflesCanvas!, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
-      }
-      if (capAlpha > 0.01) {
-        ctx.globalAlpha = capAlpha;
-        ctx.drawImage(this.shoulderCapsCanvas!, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
-      }
+      ctx.drawImage(this.shoulderRufflesCanvas!, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
       ctx.restore();
     };
+    const drawBentArmPart = (
+      sx: number,
+      sy: number,
+      ex: number,
+      ey: number,
+      hx: number,
+      hy: number,
+      side: 'left' | 'right',
+      squash: number,
+      maxLen: number,
+      part: BentArmDrawPart,
+    ) =>
+      drawBentStyledArm(
+        ctx,
+        { sx, sy, ex, ey, targetX: hx, targetY: hy, side, squash, maxLen, part },
+        this.outfit,
+        this.tuning,
+      );
+
+    const isMilkActive = Boolean(
+      this.visualIdleActivity === 'milk' &&
+        milkCycle &&
+        milkPose &&
+        this.idleActivityBlend > 0.02 &&
+        !layout.privacyMode,
+    );
+    const isLollipopActive = Boolean(
+      this.visualIdleActivity === 'lollipop' &&
+        this.idleActivityBlend > 0.02 &&
+        !layout.privacyMode,
+    );
 
     if (isDrawActive && drawCycle) {
       // True 3D painter's order for portrait drawing:
@@ -3694,8 +3780,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
           'sleeve',
         );
 
-        drawHalfOverlay(-1, 1, 0);
-        drawHalfOverlay(1, 1, 0);
+        drawFullShoulderRuffles();
 
         this.drawPortraitBoard(
           ctx,
@@ -3744,8 +3829,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
           'sleeve',
         );
 
-        drawHalfOverlay(-1, 1, 0);
-        drawHalfOverlay(1, 1, 0);
+        drawFullShoulderRuffles();
 
         this.drawPortraitBoard(
           ctx,
@@ -3781,12 +3865,63 @@ export class FeiFeiRenderer implements CompanionRenderer {
           'cuff_and_hand',
         );
       }
-    } else {
-      // Baby milk bottle sits right in front of FeiFei's chest/mouth so BOTH bent chibi arms cradle its sides!
-      if (this.visualIdleActivity === 'milk' && milkCycle && milkPose && this.idleActivityBlend > 0.02 && !layout.privacyMode) {
-        this.drawMilkBottle(ctx, milkPose, milkCycle, now, this.idleActivityBlend);
-      }
-
+    } else if (layout.privacyMode) {
+      // Two-layer depth interleaving for eye-covering privacy pose:
+      // 1) Upper arms emerge outward from under the shoulder ruffles;
+      // 2) Full 100%-opaque shoulder lace ruffles drape cleanly over both roots;
+      // 3) Forearms, lace cuffs & hands sweep smoothly upward in front of ruffles & cheeks!
+      const elL = computeTwoBoneElbow(shL.x, shL.y, this.leftHand.x, this.leftHand.y, 'left', 29 * bs, 34 * bs, 0.35);
+      const elR = computeTwoBoneElbow(shR.x, shR.y, this.rightHand.x, this.rightHand.y, 'right', 29 * bs, 34 * bs, 0.35);
+      drawBentArmPart(shL.x, shL.y, elL.x, elL.y, this.leftHand.x, this.leftHand.y, 'left', this.leftHand.squash, maxReachL, 'upper');
+      drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'upper');
+      drawFullShoulderRuffles();
+      drawnL = drawBentArmPart(shL.x, shL.y, elL.x, elL.y, this.leftHand.x, this.leftHand.y, 'left', this.leftHand.squash, maxReachL, 'forearm_cuff_hand');
+      drawnR = drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'forearm_cuff_hand');
+    } else if (isMilkActive && milkCycle && milkPose) {
+      // Smooth, branch-free low hanging elbows tucked cleanly below both shoulder lace ruffles:
+      // blends continuously from straight-arm midpoint so entering/exiting never flashes!
+      const elL = computeNaturalHangingElbow(
+        shL.x,
+        shL.y,
+        this.leftHand.x,
+        this.leftHand.y,
+        'left',
+        bs,
+        this.idleActivityBlend,
+        this.tuning.milkElbowDropY,
+        this.tuning.milkElbowFlareX,
+      );
+      const elR = computeNaturalHangingElbow(
+        shR.x,
+        shR.y,
+        this.rightHand.x,
+        this.rightHand.y,
+        'right',
+        bs,
+        this.idleActivityBlend,
+        this.tuning.milkElbowDropY,
+        this.tuning.milkElbowFlareX,
+      );
+      drawBentArmPart(shL.x, shL.y, elL.x, elL.y, this.leftHand.x, this.leftHand.y, 'left', this.leftHand.squash, maxReachL, 'upper');
+      drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'upper');
+      drawFullShoulderRuffles();
+      this.drawMilkBottle(ctx, milkPose, milkCycle, now, this.idleActivityBlend);
+      drawnL = drawBentArmPart(shL.x, shL.y, elL.x, elL.y, this.leftHand.x, this.leftHand.y, 'left', this.leftHand.squash, maxReachL, 'forearm_cuff_hand');
+      drawnR = drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'forearm_cuff_hand');
+    } else if (isLollipopActive) {
+      // Natural lower hanging elbow tucked right beside her waist (minimal outward flare, ZERO sign-flip flicker!):
+      // upper arm hangs cleanly behind the 100%-opaque shoulder lace ruffle, forearm & hand sweep cleanly in front!
+      const elR = computeNaturalHangingElbow(
+        shR.x,
+        shR.y,
+        this.rightHand.x,
+        this.rightHand.y,
+        'right',
+        bs,
+        this.idleActivityBlend,
+        this.tuning.lollipopElbowDropY,
+        this.tuning.lollipopElbowFlareX,
+      );
       drawnL = this.drawChubbyPinkArm(
         ctx,
         shL.x,
@@ -3796,22 +3931,39 @@ export class FeiFeiRenderer implements CompanionRenderer {
         'left',
         this.leftHand.squash,
         maxReachL,
-        milkBendOverride,
       );
-
-      // Strawberry swirl lollipop emerges from right hand toward mouth (drawn right before right hand!)
-      if (this.visualIdleActivity === 'lollipop' && this.idleActivityBlend > 0.02 && !layout.privacyMode) {
-        this.drawLollipop(
-          ctx,
-          this.rightHand.x,
-          this.rightHand.y,
-          mouthW.x + 2,
-          mouthW.y + 1,
-          lollipopCycle?.lickAmt ?? 0,
-          this.idleActivityBlend,
-        );
-      }
-
+      drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'upper');
+      drawFullShoulderRuffles();
+      drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'forearm_and_cuff');
+      this.drawLollipop(
+        ctx,
+        this.rightHand.x,
+        this.rightHand.y,
+        mouthW.x + 2 * bs,
+        mouthW.y + 1 * bs,
+        lollipopCycle?.lickAmt ?? 0,
+        this.idleActivityBlend,
+        bs,
+      );
+      drawnR = drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'hand');
+    } else {
+      // Standard outward/downward poses (typing, mouse, idle, happy, sleep):
+      // In sleep mode, bow both sleeves gently outward first and then back inward for a cozy rounded "()" silhouette.
+      const sleepBendOverride =
+        this.visualIdleActivity === 'sleep' && this.idleActivityBlend > 0.02
+          ? this.tuning.armBend + (this.tuning.sleepArmBend - this.tuning.armBend) * this.idleActivityBlend
+          : undefined;
+      drawnL = this.drawChubbyPinkArm(
+        ctx,
+        shL.x,
+        shL.y,
+        this.leftHand.x,
+        this.leftHand.y,
+        'left',
+        this.leftHand.squash,
+        maxReachL,
+        sleepBendOverride,
+      );
       drawnR = this.drawChubbyPinkArm(
         ctx,
         shR.x,
@@ -3821,37 +3973,9 @@ export class FeiFeiRenderer implements CompanionRenderer {
         'right',
         this.rightHand.squash,
         maxReachR,
-        milkBendOverride ?? lollipopRightBendOverride,
+        sleepBendOverride,
       );
-    }
-
-    // Per-arm depth-aware shoulder lace ruffle overlay (non-draw modes; draw already layered both ruffles cleanly before board):
-    // - Outward/downward arms (typing, mouse, idle, happy): full hand-drawn ruffle drapes over the sleeve root.
-    // - Inward chest-crossing arms (milk, lollipop, sleep): smoothly yield the lower/inner ruffle so forearms &
-    //   cuffs sit cleanly in front of the dress, keeping only the crisp upper-outer shoulder crest!
-    // - Upward face-covering arms (privacy): fade the cap too so sleeves never clip while covering her eyes.
-    if (!isDrawActive && hasShoulderOverlays) {
-      const cosT = Math.cos(this.bodyTilt);
-      const sinT = Math.sin(this.bodyTilt);
-      const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
-      const computeArmOverlap = (side: -1 | 1, sx: number, sy: number, px: number, py: number) => {
-        const wdx = px - sx;
-        const wdy = py - sy;
-        const localDx = wdx * cosT + wdy * sinT;
-        const localDy = -wdx * sinT + wdy * cosT;
-        const inward = side === -1 ? localDx : -localDx;
-        const inwardBlend = clamp01((inward + 3) / 10);
-        const upFront = clamp01((-localDy - 8) / 14) * inwardBlend;
-        return {
-          fullAlpha: 1 - inwardBlend,
-          capAlpha: inwardBlend * (1 - upFront),
-        };
-      };
-      const leftOv = computeArmOverlap(-1, shL.x, shL.y, drawnL.px, drawnL.py);
-      const rightOv = computeArmOverlap(1, shR.x, shR.y, drawnR.px, drawnR.py);
-
-      drawHalfOverlay(-1, leftOv.fullAlpha, leftOv.capAlpha);
-      drawHalfOverlay(1, rightOv.fullAlpha, rightOv.capAlpha);
+      drawFullShoulderRuffles();
     }
 
     if (this.tuning.showPivotGizmo) {
@@ -4344,11 +4468,12 @@ export class FeiFeiRenderer implements CompanionRenderer {
     mouthY: number,
     lickAmt: number,
     blend: number,
+    bs = 1,
   ): void {
     const dx = mouthX - handX;
     const dy = mouthY - handY;
     const angToMouth = Math.atan2(dy, dx);
-    const stickAngle = angToMouth + (1 - lickAmt) * 0.36;
+    const stickAngle = angToMouth + (1 - lickAmt) * 0.32;
     const stickLen = 33;
     const candyR = 13.5;
 
@@ -4356,7 +4481,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
     ctx.globalAlpha = blend;
     ctx.translate(handX, handY);
     ctx.rotate(stickAngle + Math.PI / 2);
-    const sc = 0.7 + 0.3 * blend;
+    const sc = bs * (0.72 + 0.28 * blend);
     ctx.scale(sc, sc);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -4814,6 +4939,14 @@ export class FeiFeiRenderer implements CompanionRenderer {
     ctx.lineTo(sx + 7, sy);
     ctx.moveTo(sx, sy - 7);
     ctx.lineTo(sx, sy + 7);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffd43b';
+    ctx.strokeStyle = '#6d473d';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.6, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#00e5ff';

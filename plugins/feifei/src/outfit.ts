@@ -19,7 +19,7 @@ export const DEFAULT_FEIFEI_OUTFIT: Readonly<FeiFeiOutfitStyle> = {
   shoulderRuffle: {
     enabled: true,
     yMin: 151,
-    yMax: 196,
+    yMax: 197,
     warmInkOnly: true,
   },
 };

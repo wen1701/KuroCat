@@ -16,6 +16,7 @@ import {
   type FeiFeiExpressionOverride,
   type FeiFeiFaceBindMode,
   type FeiFeiIdleActivityOverride,
+  type FeiFeiLollipopPhaseOverride,
   type FeiFeiPoseOverride,
   type FeiFeiRenderer,
   type FeiFeiTuningConfig,
@@ -53,6 +54,15 @@ const FEIFEI_SLIDER_SPECS: ReadonlyArray<{
   { key: 'eyeFollowGain', label: '眼神追随 (×)', tip: '眼睛跟随鼠标/按键转动的灵敏幅度（0=固定不转）', min: 0, max: 2.0, step: 0.05, digits: 2 },
   { key: 'bodyOffsetY', label: '身体上下 (px)', tip: '角色立绘在键盘后方的上下位置偏移（正=下移，负=上移）', min: -35, max: 35, step: 1, digits: 0 },
   { key: 'bodyScale', label: '身体缩放 (×)', tip: '小飞飞立绘整体缩放倍率', min: 0.8, max: 1.25, step: 0.01, digits: 2 },
+  { key: 'lollipopElbowDropY', label: '🍭 棒棒糖肘部下沉', tip: '棒棒糖右臂手肘往下垂落的距离（正值更靠近腰部，点标签重置）', min: 16, max: 58, step: 0.5, digits: 1 },
+  { key: 'lollipopElbowFlareX', label: '🍭 棒棒糖肘部外展', tip: '棒棒糖手肘向外张开的距离（越小越贴近身体、不外旋）', min: -16, max: 24, step: 0.5, digits: 1 },
+  { key: 'lollipopRestX', label: '🍭 欣赏态手横移', tip: '棒棒糖欣赏阶段手部相对嘴巴的水平偏移', min: 4, max: 56, step: 0.5, digits: 1 },
+  { key: 'lollipopRestY', label: '🍭 欣赏态手纵移', tip: '棒棒糖欣赏阶段手部相对嘴巴的上下偏移', min: 28, max: 84, step: 0.5, digits: 1 },
+  { key: 'lollipopLickX', label: '🍭 嘬糖态手横移', tip: '棒棒糖贴嘴嘬阶段手部相对嘴巴的水平偏移', min: 0, max: 36, step: 0.5, digits: 1 },
+  { key: 'lollipopLickY', label: '🍭 嘬糖态手纵移', tip: '棒棒糖贴嘴嘬阶段手部相对嘴巴的上下偏移', min: 20, max: 66, step: 0.5, digits: 1 },
+  { key: 'sleepArmBend', label: '💤 打瞌睡外弯弧度', tip: '打瞌睡时双臂先外弯再内收的弧度大小', min: 0, max: 24, step: 0.5, digits: 1 },
+  { key: 'milkElbowDropY', label: '🍼 喝奶肘部下沉', tip: '喝奶时双臂手肘往下垂落的距离', min: 16, max: 54, step: 0.5, digits: 1 },
+  { key: 'milkElbowFlareX', label: '🍼 喝奶肘部外展', tip: '喝奶时双臂手肘向外张开的距离', min: -12, max: 26, step: 0.5, digits: 1 },
 ];
 
 const POSE_OPTIONS: ReadonlyArray<{ val: FeiFeiPoseOverride; label: string; tip: string }> = [
@@ -132,10 +142,10 @@ export function initFeiFeiTuner(options: {
     '🎨 捏表情 ▾',
     '打开自由捏表情配置面板：支持整脸大X、20款眼睛、18款嘴巴、8款眉毛、12款特效与多表情保存',
   );
-  const btnGizmo = mkActionBtn('btn-feifei-gizmo', '🎯 轴心辅助点', '在肩膀轴心与手部中心叠加十字辅助线');
+  const btnGizmo = mkActionBtn('btn-feifei-gizmo', '🎯 轴心辅助点', '在肩膀、手肘与手部中心叠加辅助点与连线');
   const btnCopy = mkActionBtn('btn-feifei-copy', '📋 复制参数', '复制当前调好的 JSON 参数');
   const btnReset = mkActionBtn('btn-feifei-reset', '↺ 重置', '恢复全部默认参数与自动状态');
-  const btnCollapse = mkActionBtn('btn-feifei-collapse', '⚙️ 轴心/调参 ▾', '展开或收起轴心、手臂长度、弯度等 16 项调参滑块');
+  const btnCollapse = mkActionBtn('btn-feifei-collapse', '⚙️ 轴心/调参 ▾', '展开或收起轴心、手臂、棒棒糖与喝奶等 25 项调参滑块');
   actions.append(btnFaceStudio, btnGizmo, btnCopy, btnReset, btnCollapse);
   bar.append(titleWrap, actions);
 
@@ -157,6 +167,12 @@ export function initFeiFeiTuner(options: {
   idleBtns.setAttribute('role', 'group');
   idleBtns.setAttribute('aria-label', '小飞飞待机动作预览');
 
+  const lollipopPhaseSeg = document.createElement('div');
+  lollipopPhaseSeg.className = 'seg-control feifei-idle-seg hidden';
+  lollipopPhaseSeg.id = 'feifei-lollipop-phase-seg';
+  lollipopPhaseSeg.setAttribute('role', 'group');
+  lollipopPhaseSeg.setAttribute('aria-label', '棒棒糖动作定格调试');
+
   const btnPlaneTrick = mkActionBtn(
     'btn-feifei-plane-trick',
     '✈️ 飞越/翻滚',
@@ -169,7 +185,7 @@ export function initFeiFeiTuner(options: {
   liveMood.title = '实时显示当前触发的表情分级或待机状态';
   liveMood.textContent = '✨ 常驻待机';
 
-  idleRow.append(idleLbl, idleBtns, btnPlaneTrick, liveMood);
+  idleRow.append(idleLbl, idleBtns, lollipopPhaseSeg, btnPlaneTrick, liveMood);
 
   const exprRow = document.createElement('div');
   exprRow.className = 'feifei-preview-row feifei-expr-row';
@@ -554,6 +570,11 @@ export function initFeiFeiTuner(options: {
     idleBtns.querySelectorAll<HTMLButtonElement>('[data-feifei-idle]').forEach((b) => {
       b.classList.toggle('active', b.dataset.feifeiIdle === idleAct);
     });
+    lollipopPhaseSeg.classList.toggle('hidden', idleAct !== 'lollipop');
+    const lpPhase = feifei.getLollipopPhaseOverride();
+    lollipopPhaseSeg.querySelectorAll<HTMLButtonElement>('[data-lollipop-phase]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.lollipopPhase === lpPhase);
+    });
     const expr = feifei.getExpressionOverride();
     const faceActive = feifei.getFaceStudioConfig().active;
     exprGroups.querySelectorAll<HTMLButtonElement>('[data-feifei-expr]').forEach((b) => {
@@ -601,6 +622,39 @@ export function initFeiFeiTuner(options: {
   addIdleBtn('auto', '自动随机', '静默 12 秒后自动随机进入打瞌睡、画肖像、吃棒棒糖或开心喝奶');
   FEIFEI_IDLE_ACTIVITY_OPTIONS.forEach((opt) => {
     addIdleBtn(opt.id, `${opt.emoji} ${opt.label}`, opt.tip);
+  });
+
+  // Lollipop phase freeze controls so user can tune rest vs lick poses calmly without the arm moving away
+  const LOLLIPOP_PHASE_OPTIONS: ReadonlyArray<{
+    val: FeiFeiLollipopPhaseOverride;
+    label: string;
+    tip: string;
+  }> = [
+    { val: 'auto', label: '循环', tip: '自动一凑一退循环嘬棒棒糖' },
+    { val: 'rest', label: '定格欣赏', tip: '定格在欣赏棒棒糖姿态，方便调手肘与欣赏坐标' },
+    { val: 'lick', label: '定格嘬糖', tip: '定格在贴嘴嘬棒棒糖姿态，方便调手肘与贴嘴坐标' },
+  ];
+  LOLLIPOP_PHASE_OPTIONS.forEach((opt) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = opt.val === 'auto' ? 'seg-btn active' : 'seg-btn';
+    btn.dataset.lollipopPhase = opt.val;
+    btn.textContent = opt.label;
+    btn.title = opt.tip;
+    btn.addEventListener('click', () => {
+      stopAutoDemoIfRunning();
+      if (feifei.getIdleActivityOverride() !== 'lollipop') {
+        feifei.setIdleActivityOverride('lollipop');
+      }
+      feifei.setLollipopPhaseOverride(opt.val);
+      if (opt.val !== 'auto' && panel.classList.contains('collapsed')) {
+        panel.classList.remove('collapsed');
+        btnCollapse.textContent = '⚙️ 收起调参 ▴';
+      }
+      engine.requestWake();
+      syncControls();
+    });
+    lollipopPhaseSeg.appendChild(btn);
   });
 
   // Airplane trick demo button
@@ -835,6 +889,7 @@ export function initFeiFeiTuner(options: {
     feifei.setPoseOverride('auto');
     feifei.setExpressionOverride('auto');
     feifei.setIdleActivityOverride('auto');
+    feifei.setLollipopPhaseOverride('auto');
     feifei.setCustomFaceActive(false);
     engine.requestWake();
     syncControls();

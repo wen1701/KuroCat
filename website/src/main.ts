@@ -1153,7 +1153,21 @@ function initPlayground(): void {
     });
   }
 
-  // Real physical keyboard interaction
+  // Real physical keyboard interaction (with blur/visibility key-release so screenshot hotkeys never stick!)
+  const webHeldVks = new Set<number>();
+  const releaseAllWebKeys = () => {
+    if (webHeldVks.size === 0) return;
+    for (const vk of webHeldVks) {
+      engine.onKeyUp(vk);
+      engine3d?.onKeyUp(vk);
+    }
+    webHeldVks.clear();
+  };
+  window.addEventListener('blur', releaseAllWebKeys);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) releaseAllWebKeys();
+  });
+
   window.addEventListener('keydown', (e) => {
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -1178,6 +1192,7 @@ function initPlayground(): void {
         }
         return;
       }
+      webHeldVks.add(vk);
       engine.onKeyDown(vk, e.repeat);
       engine3d?.onKeyDown(vk, e.repeat);
     }
@@ -1187,6 +1202,7 @@ function initPlayground(): void {
     if (tailPickerOpen) return;
     const vk = keyboardEventToVk(e);
     if (vk !== null) {
+      webHeldVks.delete(vk);
       engine.onKeyUp(vk);
       engine3d?.onKeyUp(vk);
     }

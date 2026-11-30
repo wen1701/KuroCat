@@ -133,6 +133,10 @@
   padding-top: 3px;
 }
 
+.feifei-idle-seg.hidden {
+  display: none;
+}
+
 .feifei-idle-seg .seg-btn {
   padding: 3px 8.5px;
   font-size: 11px;
