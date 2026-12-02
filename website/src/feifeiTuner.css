@@ -601,3 +601,122 @@
 .feifei-part-btn .name {
   opacity: 0.85;
 }
+
+/* FeiFei Live Wardrobe Drawer */
+.feifei-wardrobe-link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.feifei-wd-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.feifei-wd-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 7px;
+}
+
+.feifei-wd-acc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 6px;
+}
+
+.feifei-wd-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 5px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 198, 214, 0.18);
+  background: rgba(255, 250, 246, 0.06);
+  color: #f6e7ec;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.feifei-wd-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 158, 187, 0.55);
+  background: rgba(255, 158, 187, 0.14);
+}
+
+.feifei-wd-card.active {
+  border-color: rgba(255, 158, 187, 0.9);
+  background: rgba(255, 158, 187, 0.24);
+  box-shadow: 0 0 10px rgba(255, 158, 187, 0.28);
+  color: #fff;
+}
+
+.feifei-wd-thumb {
+  width: 62px;
+  height: 62px;
+  border-radius: 8px;
+  background: radial-gradient(circle at 50% 45%, rgba(255, 250, 246, 0.95), rgba(252, 236, 230, 0.85));
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.feifei-wd-thumb-outfit {
+  object-position: 50% 90%;
+}
+
+.feifei-wd-thumb-hair {
+  object-position: 50% 15%;
+}
+
+.feifei-wd-thumb-acc {
+  width: 48px;
+  height: 40px;
+  padding: 4px;
+  object-fit: contain;
+}
+
+.feifei-wd-thumb-veil {
+  width: 48px;
+  height: 40px;
+  object-fit: cover;
+  object-position: 50% 8%;
+}
+
+.feifei-wd-label {
+  font-size: 10.5px;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.feifei-wd-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
+}
+
+.feifei-wd-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.82);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.feifei-wd-swatch:hover {
+  transform: scale(1.14);
+}
+
+.feifei-wd-swatch.active {
+  box-shadow: 0 0 0 2px #ff9ebb;
+  transform: scale(1.16);
+}

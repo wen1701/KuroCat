@@ -387,6 +387,7 @@ export class KuroCatEngine {
   private activeSkinConfig: CatSkinConfig | null = null;
   private pluginLoadSeq = 0;
   public onPluginLoadError: ((skin: CatSkinConfig, error: unknown) => void) | null = null;
+  public onPluginLoaded: ((skin: CatSkinConfig, renderer: CompanionRenderer) => void) | null = null;
   private readonly nameTag2d = new CatNameTag2D();
 
   private get activeCompanion(): CompanionRenderer | null {
@@ -1964,6 +1965,7 @@ export class KuroCatEngine {
             if (stale) stale.dispose();
             this.externalCompanions.set(targetSkin.id, loaded);
             loaded.renderer.onPrivacyModeChanged(this.privacyMode);
+            this.onPluginLoaded?.(targetSkin, loaded.renderer);
             this.wakeAction();
           })
           .catch((err) => {

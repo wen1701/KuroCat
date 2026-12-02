@@ -5,8 +5,9 @@
 | 目录 | 定位 | 职责 |
 | :--- | :--- | :--- |
 | `plugins/kit/` | **共享动作与分层渲染引擎** | 提供 `ModularCompanionRenderer`（统一 `pass + zIndex` 排序管线）、可配服装袖型的 `drawStyledArm` / `drawStyledEdgePeekHands`，以及通用可插拔动作库（`sleep`、`dizzy`、`heart-burst`、`tier-sparkle`）。 |
+| `plugins/wardrobe/` | **伴侣衣橱扩展插件** | 提供可插拔的 `mountWardrobePluginPanel` 换装面板与 `CompanionWardrobeBridge` 宿主接入规范，任何实现 `getWardrobe()` 的 2D 伴侣插件均可在桌面端 `menu.html` 与 Web 端自动获得实时换装能力。 |
 | `plugins/template/` | **通用角色脚手架** | 演示如何用 `appearance.ts`（整图或纸娃娃分层 + 服装预设）+ `actions.ts`（4 段打字节奏 + 夹在袖与手之间的分层热茶道具）+ 16 行 `index.ts` 快速拼出新角色。 |
-| `plugins/feifei/` | **小飞飞独立插件** | 保留完整手绘表情工坊、喝奶/棒棒糖/画板/纸飞机动画，同时已将服装与袖型抽离为 `src/outfit.ts`（支持 `setOutfit()` 与服装预设）。 |
+| `plugins/feifei/` | **小飞飞独立插件** | 保留完整手绘表情工坊、喝奶/棒棒糖/画板/纸飞机动画，并接入 `CompanionRenderer.getWardrobe()`（7 套衣服、6 款发型与发色、11 款发饰 + 4 款独立悬浮挂件、8 套精选穿搭）。 |
 
 ## 统一组件层级刻度（`DEFAULT_LAYER_Z`）
 

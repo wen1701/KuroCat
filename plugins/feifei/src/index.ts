@@ -9,7 +9,10 @@ export async function createCompanion(ctx: CompanionPluginContext): Promise<Comp
     ctx.loadAssetBlobUrl('assets/feifei_happy.png'),
     ctx.loadAssetBlobUrl('assets/feifei_plane.png'),
   ]);
-  return new FeiFeiRenderer({ idle, blink, shy, happy, plane });
+  const wardrobeResolver = (filename: string) => ctx.loadAssetBlobUrl(`assets/wardrobe/${filename}`);
+  const renderer = new FeiFeiRenderer({ idle, blink, shy, happy, plane }, undefined, wardrobeResolver);
+  renderer.setWardrobeUpdateHandler(() => ctx.requestFrame());
+  return renderer;
 }
 
 export default createCompanion;

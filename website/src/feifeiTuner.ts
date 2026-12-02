@@ -1,6 +1,7 @@
 import './feifeiTuner.css';
 import type { KuroCatEngine } from '../../src/catEngine';
 import {
+  BUNDLED_WARDROBE_ASSET_URLS,
   DEFAULT_FEIFEI_TUNING,
   FEIFEI_EXPRESSION_OPTIONS,
   FEIFEI_FACE_BROW_OPTIONS,
@@ -9,8 +10,15 @@ import {
   FEIFEI_FACE_FX_OPTIONS,
   FEIFEI_FACE_MOUTH_OPTIONS,
   FEIFEI_FACE_PRESET_OPTIONS,
+  FEIFEI_HAIR_SWATCHES,
   FEIFEI_IDLE_ACTIVITY_OPTIONS,
+  FEIFEI_WARDROBE_ACCESSORIES,
+  FEIFEI_WARDROBE_HAIRS,
+  FEIFEI_WARDROBE_OUTFITS,
+  FEIFEI_WARDROBE_PRESETS,
+  FEIFEI_WARDROBE_STORAGE_KEY,
   formatCustomFaceKaomoji,
+  isDefaultClassicWardrobe,
   type FacePartOption,
   type FacePresetCategory,
   type FeiFeiExpressionOverride,
@@ -20,7 +28,7 @@ import {
   type FeiFeiPoseOverride,
   type FeiFeiRenderer,
   type FeiFeiTuningConfig,
-} from '../../plugins/feifei/src/feifeiRenderer';
+} from '../../plugins/feifei/src/bundled';
 
 export interface FeiFeiTunerHandle {
   syncVisibility: () => void;
@@ -137,6 +145,11 @@ export function initFeiFeiTuner(options: {
     b.title = title;
     return b;
   };
+  const btnWardrobe = mkActionBtn(
+    'btn-feifei-wardrobe',
+    '👗 衣橱换装 ▾',
+    '打开小飞飞专属衣橱：保留原脸型，实时换衣服（袖子自动联动）、换发型发色、叠戴发饰',
+  );
   const btnFaceStudio = mkActionBtn(
     'btn-feifei-face-studio',
     '🎨 捏表情 ▾',
@@ -146,7 +159,7 @@ export function initFeiFeiTuner(options: {
   const btnCopy = mkActionBtn('btn-feifei-copy', '📋 复制参数', '复制当前调好的 JSON 参数');
   const btnReset = mkActionBtn('btn-feifei-reset', '↺ 重置', '恢复全部默认参数与自动状态');
   const btnCollapse = mkActionBtn('btn-feifei-collapse', '⚙️ 轴心/调参 ▾', '展开或收起轴心、手臂、棒棒糖与喝奶等 25 项调参滑块');
-  actions.append(btnFaceStudio, btnGizmo, btnCopy, btnReset, btnCollapse);
+  actions.append(btnWardrobe, btnFaceStudio, btnGizmo, btnCopy, btnReset, btnCollapse);
   bar.append(titleWrap, actions);
 
   // Preview strip (idle activities, plane tricks, 3-tier expressions, live mood badge)
@@ -382,12 +395,198 @@ export function initFeiFeiTuner(options: {
 
   faceStudio.append(studioBar, studioTabSeg, savedSection, presetSection, partsSection);
 
+  // Live Wardrobe Drawer ("👗 衣橱换装" collapsible panel)
+  const wardrobeDrawer = document.createElement('div');
+  wardrobeDrawer.className = 'feifei-face-studio feifei-wardrobe-drawer hidden';
+  wardrobeDrawer.id = 'feifei-wardrobe-drawer';
+  wardrobeDrawer.setAttribute('role', 'region');
+  wardrobeDrawer.setAttribute('aria-label', '小飞飞衣橱换装面板');
+
+  const wdBar = document.createElement('div');
+  wdBar.className = 'feifei-studio-bar';
+  const wdTitleWrap = document.createElement('div');
+  wdTitleWrap.className = 'feifei-studio-title-wrap';
+  const wdTitle = document.createElement('span');
+  wdTitle.className = 'feifei-studio-title';
+  wdTitle.textContent = '👗 小飞飞衣橱（保留原脸型 · 袖子配色自动联动）';
+  wdTitleWrap.appendChild(wdTitle);
+
+  const wdActions = document.createElement('div');
+  wdActions.className = 'feifei-studio-actions';
+  const btnWdStudioLink = document.createElement('a');
+  btnWdStudioLink.className = 'chip-btn feifei-mini-chip feifei-wardrobe-link';
+  btnWdStudioLink.href = '/avatar-lab.html';
+  btnWdStudioLink.target = '_blank';
+  btnWdStudioLink.rel = 'noopener';
+  btnWdStudioLink.textContent = '🪞 打开衣橱工坊 ↗';
+  btnWdStudioLink.title = '打开独立「小飞飞衣橱」页面：支持发饰自由拖拽/缩放/旋转与高清 PNG 导出，改动实时同步回这里';
+  const btnWdReset = mkActionBtn('btn-wd-reset', '↺ 还原经典', '恢复小飞飞原版粉裙 + 斜刘海 + 蕾丝头纱');
+  wdActions.append(btnWdStudioLink, btnWdReset);
+  wdBar.append(wdTitleWrap, wdActions);
+
+  // Curated presets row
+  const wdPresetSec = document.createElement('div');
+  wdPresetSec.className = 'feifei-studio-section';
+  const wdPresetLbl = document.createElement('span');
+  wdPresetLbl.className = 'feifei-studio-sec-lbl';
+  wdPresetLbl.textContent = '✨ 一键穿搭套装';
+  const wdPresetRow = document.createElement('div');
+  wdPresetRow.className = 'feifei-wd-presets';
+  FEIFEI_WARDROBE_PRESETS.forEach((p) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'feifei-expr-btn feifei-wd-preset-btn';
+    b.dataset.wdPreset = p.id;
+    b.title = p.tip;
+    b.innerHTML = `<span class="kao">${p.emoji}</span><span class="name">${p.label}</span>`;
+    b.addEventListener('click', () => {
+      stopAutoDemoIfRunning();
+      feifei.applyWardrobePreset(p.id);
+      engine.requestWake();
+      syncControls();
+    });
+    wdPresetRow.appendChild(b);
+  });
+  wdPresetSec.append(wdPresetLbl, wdPresetRow);
+
+  // Outfits grid
+  const wdOutfitSec = document.createElement('div');
+  wdOutfitSec.className = 'feifei-studio-section';
+  const wdOutfitLbl = document.createElement('span');
+  wdOutfitLbl.className = 'feifei-studio-sec-lbl';
+  wdOutfitLbl.textContent = `👗 衣服 (${FEIFEI_WARDROBE_OUTFITS.length} · 动态袖子同步换色)`;
+  const wdOutfitGrid = document.createElement('div');
+  wdOutfitGrid.className = 'feifei-wd-card-grid';
+  FEIFEI_WARDROBE_OUTFITS.forEach((o) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'feifei-wd-card';
+    b.dataset.wdOutfit = o.id;
+    b.title = o.tip;
+    const img = document.createElement('img');
+    img.src = BUNDLED_WARDROBE_ASSET_URLS[o.assetKey] ?? '';
+    img.alt = o.label;
+    img.className = 'feifei-wd-thumb feifei-wd-thumb-outfit';
+    const lbl = document.createElement('span');
+    lbl.className = 'feifei-wd-label';
+    lbl.textContent = `${o.emoji} ${o.label}`;
+    b.append(img, lbl);
+    b.addEventListener('click', () => {
+      stopAutoDemoIfRunning();
+      feifei.setWardrobeConfig({ outfitId: o.id });
+      engine.requestWake();
+      syncControls();
+    });
+    wdOutfitGrid.appendChild(b);
+  });
+  wdOutfitSec.append(wdOutfitLbl, wdOutfitGrid);
+
+  // Hairstyles + Hair Color
+  const wdHairSec = document.createElement('div');
+  wdHairSec.className = 'feifei-studio-section';
+  const wdHairHead = document.createElement('div');
+  wdHairHead.className = 'feifei-studio-sec-head';
+  const wdHairLbl = document.createElement('span');
+  wdHairLbl.className = 'feifei-studio-sec-lbl';
+  wdHairLbl.textContent = `💇 发型与发色 (${FEIFEI_WARDROBE_HAIRS.length})`;
+  const wdColorRow = document.createElement('div');
+  wdColorRow.className = 'feifei-wd-swatches';
+  FEIFEI_HAIR_SWATCHES.forEach((sw) => {
+    const dot = document.createElement('button');
+    dot.type = 'button';
+    dot.className = 'feifei-wd-swatch';
+    dot.dataset.wdHairColor = sw.color ?? 'orig';
+    dot.style.background = sw.preview;
+    dot.title = sw.label;
+    dot.addEventListener('click', () => {
+      stopAutoDemoIfRunning();
+      feifei.setWardrobeConfig({ hairColor: sw.color });
+      engine.requestWake();
+      syncControls();
+    });
+    wdColorRow.appendChild(dot);
+  });
+  wdHairHead.append(wdHairLbl, wdColorRow);
+
+  const wdHairGrid = document.createElement('div');
+  wdHairGrid.className = 'feifei-wd-card-grid';
+  FEIFEI_WARDROBE_HAIRS.forEach((h) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'feifei-wd-card';
+    b.dataset.wdHair = h.id;
+    b.title = h.tip;
+    const img = document.createElement('img');
+    img.src = BUNDLED_WARDROBE_ASSET_URLS[h.frontAssetKey] ?? '';
+    img.alt = h.label;
+    img.className = 'feifei-wd-thumb feifei-wd-thumb-hair';
+    const lbl = document.createElement('span');
+    lbl.className = 'feifei-wd-label';
+    lbl.textContent = `${h.emoji} ${h.label}`;
+    b.append(img, lbl);
+    b.addEventListener('click', () => {
+      stopAutoDemoIfRunning();
+      feifei.setWardrobeConfig({ hairId: h.id });
+      engine.requestWake();
+      syncControls();
+    });
+    wdHairGrid.appendChild(b);
+  });
+  wdHairSec.append(wdHairHead, wdHairGrid);
+
+  // Hair Accessories & Floating Charms (multi-toggle)
+  const wdAccSec = document.createElement('div');
+  wdAccSec.className = 'feifei-studio-section';
+  const hairAccList = FEIFEI_WARDROBE_ACCESSORIES.filter((a) => a.group !== 'charm');
+  const charmList = FEIFEI_WARDROBE_ACCESSORIES.filter((a) => a.group === 'charm');
+
+  const mkAccGrid = (items: typeof FEIFEI_WARDROBE_ACCESSORIES) => {
+    const grid = document.createElement('div');
+    grid.className = 'feifei-wd-acc-grid';
+    items.forEach((a) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'feifei-wd-card feifei-wd-acc-card';
+      b.dataset.wdAcc = a.id;
+      b.title = a.tip;
+      const img = document.createElement('img');
+      img.src = BUNDLED_WARDROBE_ASSET_URLS[a.assetKey] ?? '';
+      img.alt = a.label;
+      img.className = a.fullFrame
+        ? 'feifei-wd-thumb feifei-wd-thumb-veil'
+        : 'feifei-wd-thumb feifei-wd-thumb-acc';
+      const lbl = document.createElement('span');
+      lbl.className = 'feifei-wd-label';
+      lbl.textContent = a.label;
+      b.append(img, lbl);
+      b.addEventListener('click', () => {
+        stopAutoDemoIfRunning();
+        feifei.toggleWardrobeAccessory(a.id);
+        engine.requestWake();
+        syncControls();
+      });
+      grid.appendChild(b);
+    });
+    return grid;
+  };
+
+  const wdAccLbl = document.createElement('span');
+  wdAccLbl.className = 'feifei-studio-sec-lbl';
+  wdAccLbl.textContent = `🎀 发饰 (${hairAccList.length} · 点击穿戴/取下，支持叠戴)`;
+  const wdCharmLbl = document.createElement('span');
+  wdCharmLbl.className = 'feifei-studio-sec-lbl';
+  wdCharmLbl.style.marginTop = '6px';
+  wdCharmLbl.textContent = `✨ 独立悬浮挂件 (${charmList.length} · 蝴蝶/泡泡/星芒/花瓣，可自由叠戴)`;
+  wdAccSec.append(wdAccLbl, mkAccGrid(hairAccList), wdCharmLbl, mkAccGrid(charmList));
+
+  wardrobeDrawer.append(wdBar, wdPresetSec, wdOutfitSec, wdHairSec, wdAccSec);
+
   // Collapsible sliders grid
   const tunerGrid = document.createElement('div');
   tunerGrid.className = 'feifei-tuner-grid';
   tunerGrid.id = 'feifei-tuner-grid';
 
-  panel.append(bar, previewStrip, faceStudio, tunerGrid);
+  panel.append(bar, previewStrip, wardrobeDrawer, faceStudio, tunerGrid);
   skinRow.insertAdjacentElement('afterend', panel);
 
   const inputRefs = new Map<
@@ -554,6 +753,28 @@ export function initFeiFeiTuner(options: {
     renderPresetGrid();
   };
 
+  const syncWardrobe = () => {
+    const wd = feifei.getWardrobeConfig();
+    const isOpen = !wardrobeDrawer.classList.contains('hidden');
+    const isCustom = !isDefaultClassicWardrobe(wd);
+    btnWardrobe.classList.toggle('active', isOpen || isCustom);
+    btnWardrobe.textContent = isOpen ? '👗 衣橱换装 ▴' : '👗 衣橱换装 ▾';
+    wardrobeDrawer.querySelectorAll<HTMLButtonElement>('[data-wd-outfit]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.wdOutfit === wd.outfitId);
+    });
+    wardrobeDrawer.querySelectorAll<HTMLButtonElement>('[data-wd-hair]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.wdHair === wd.hairId);
+    });
+    const curColor = wd.hairColor ?? 'orig';
+    wardrobeDrawer.querySelectorAll<HTMLButtonElement>('[data-wd-hair-color]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.wdHairColor === curColor);
+    });
+    const wornAcc = new Set(wd.accessories.map((a) => a.id));
+    wardrobeDrawer.querySelectorAll<HTMLButtonElement>('[data-wd-acc]').forEach((b) => {
+      b.classList.toggle('active', Boolean(b.dataset.wdAcc && wornAcc.has(b.dataset.wdAcc as typeof wd.accessories[number]['id'])));
+    });
+  };
+
   const syncControls = () => {
     const cfg = feifei.getTuning();
     for (const [key, refs] of inputRefs.entries()) {
@@ -581,6 +802,7 @@ export function initFeiFeiTuner(options: {
       const isAutoBtn = b.dataset.feifeiExpr === 'auto';
       b.classList.toggle('active', isAutoBtn ? expr === 'auto' && !faceActive : b.dataset.feifeiExpr === expr);
     });
+    syncWardrobe();
     syncFaceStudio();
     syncMoodBadge();
   };
@@ -588,7 +810,8 @@ export function initFeiFeiTuner(options: {
   const syncStagePin = () => {
     if (!playgroundCard) return;
     const isFeiFei = getCurrentSkinId() === 'feifei';
-    const isStudioOpen = isFeiFei && !faceStudio.classList.contains('hidden');
+    const isStudioOpen =
+      isFeiFei && (!faceStudio.classList.contains('hidden') || !wardrobeDrawer.classList.contains('hidden'));
     const prevStudioOpen = playgroundCard.classList.contains('feifei-studio-open');
     playgroundCard.classList.toggle('feifei-sticky-stage', isFeiFei);
     playgroundCard.classList.toggle('feifei-studio-open', isStudioOpen);
@@ -793,9 +1016,11 @@ export function initFeiFeiTuner(options: {
 
   // Face Studio interactions
   btnFaceStudio.addEventListener('click', () => {
-    faceStudio.classList.toggle('hidden');
+    const opening = faceStudio.classList.contains('hidden');
+    faceStudio.classList.toggle('hidden', !opening);
+    if (opening) wardrobeDrawer.classList.add('hidden');
     syncStagePin();
-    syncFaceStudio();
+    syncControls();
   });
 
   studioTabSeg.querySelectorAll<HTMLButtonElement>('[data-studio-tab]').forEach((btn) => {
@@ -908,6 +1133,33 @@ export function initFeiFeiTuner(options: {
   btnCollapse.addEventListener('click', () => {
     const collapsed = panel.classList.toggle('collapsed');
     btnCollapse.textContent = collapsed ? '⚙️ 轴心/调参 ▾' : '⚙️ 收起调参 ▴';
+  });
+
+  // Wardrobe toggle + reset + cross-tab sync
+  feifei.setWardrobeUpdateHandler(() => {
+    engine.requestWake();
+  });
+
+  btnWardrobe.addEventListener('click', () => {
+    const opening = wardrobeDrawer.classList.contains('hidden');
+    wardrobeDrawer.classList.toggle('hidden', !opening);
+    if (opening) faceStudio.classList.add('hidden');
+    syncStagePin();
+    syncControls();
+  });
+
+  btnWdReset.addEventListener('click', () => {
+    feifei.resetWardrobe();
+    engine.requestWake();
+    syncControls();
+  });
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === FEIFEI_WARDROBE_STORAGE_KEY) {
+      feifei.reloadWardrobeFromStorage();
+      engine.requestWake();
+      syncControls();
+    }
   });
 
   window.setInterval(syncMoodBadge, 240);

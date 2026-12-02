@@ -2,8 +2,12 @@ import './pet.css';
 import type { PadPoint } from './trackpad';
 import { syncDeskOptions } from './deskOptions';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emit, listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import type {
+  CompanionWardrobeCommand,
+  CompanionWardrobeHostPayload,
+} from './companionPlugin';
 import {
   DEFAULT_TAIL_KEY_IDS,
   type KeyboardOrientation,
@@ -1126,12 +1130,64 @@ function syncEngine2DState(): void {
   engine.resize();
 }
 
+function buildActiveWardrobePayload(): CompanionWardrobeHostPayload | null {
+  const activeId = settings.catBreed || 'black';
+  const companion = engine?.getCompanion(activeId) ?? null;
+  const bridge = companion?.getWardrobe?.();
+  if (!bridge) return null;
+  const skin = catList.find((c) => c.id === activeId);
+  const revision = skin?.plugin?.revision || skin?.plugin?.version || '0';
+  return {
+    pluginId: activeId,
+    revision,
+    catalog: bridge.getCatalog(),
+    state: bridge.getState(),
+  };
+}
+
+function broadcastActiveWardrobe(): void {
+  void emit('kuro-wardrobe-state', buildActiveWardrobePayload()).catch(() => {});
+}
+
+function applyWardrobeCommandDesktop(cmd: CompanionWardrobeCommand): void {
+  const activeId = settings.catBreed || 'black';
+  const companion = engine?.getCompanion(activeId) ?? null;
+  const bridge = companion?.getWardrobe?.();
+  if (!bridge) {
+    broadcastActiveWardrobe();
+    return;
+  }
+  switch (cmd.type) {
+    case 'setOutfit':
+      bridge.setOutfit(cmd.id);
+      break;
+    case 'setHair':
+      bridge.setHair(cmd.id);
+      break;
+    case 'setHairColor':
+      bridge.setHairColor(cmd.color);
+      break;
+    case 'toggleAccessory':
+      bridge.toggleAccessory(cmd.id);
+      break;
+    case 'applyPreset':
+      bridge.applyPreset?.(cmd.presetId);
+      break;
+    case 'reset':
+      bridge.reset();
+      break;
+  }
+  engine?.requestWake();
+  broadcastActiveWardrobe();
+}
+
 function disposeEngine2D(): void {
   if (!engine) return;
   const old = engine;
   engine = null;
   old.onDeepSleep = null;
   old.onPluginLoadError = null;
+  old.onPluginLoaded = null;
   old.onInteractionSync = null;
   old.onTreatUpdate = null;
   old.onAfterRender = null;
@@ -1173,6 +1229,10 @@ function ensureEngine2D(): Promise<KuroCatEngine | null> {
       };
       created.onPluginLoadError = (skin) => {
         showUpdateToast(`⚠️ ${skin.name} plugin failed to load`, { autoHideMs: 3600, kind: 'transient' });
+        broadcastActiveWardrobe();
+      };
+      created.onPluginLoaded = () => {
+        broadcastActiveWardrobe();
       };
       created.onInteractionSync = syncPetInteractionToLive;
       created.onTreatUpdate = (st) => handleTreatEngineUpdate('2d', st);
@@ -1672,6 +1732,7 @@ function syncMenuUI(): void {
     !peekingNow;
 
   engine?.setCatAppearance(nextCatId, activeCat);
+  broadcastActiveWardrobe();
   if (!allowHandover || !wants3DNow()) {
     engine3d?.cancelHandover();
   } else if (
@@ -2554,6 +2615,16 @@ async function bootstrap(): Promise<void> {
   await listen('kuro-perf-request', () => {
     const snapshot = buildFrontendPerfSnapshot();
     void invoke('report_frontend_perf', { snapshot }).catch(() => {});
+  });
+
+  await listen('kuro-wardrobe-request', () => {
+    broadcastActiveWardrobe();
+  });
+
+  await listen<CompanionWardrobeCommand>('kuro-wardrobe-command', (ev) => {
+    if (ev.payload && typeof ev.payload === 'object') {
+      applyWardrobeCommandDesktop(ev.payload);
+    }
   });
 
   await listen<boolean>('kuro-perf-hud-visible', (ev) => {

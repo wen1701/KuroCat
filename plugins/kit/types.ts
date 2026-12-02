@@ -40,6 +40,7 @@ export type CompanionLayerSlot =
   | 'rightArm'
   | 'leftSleeve'
   | 'rightSleeve'
+  | 'shoulderOverlay'
   | 'leftHand'
   | 'rightHand'
   | 'prop'
@@ -68,6 +69,7 @@ export const DEFAULT_LAYER_Z = {
   // `foreground` pass (in front of keyboard & mouse)
   leftSleeve: 10,
   rightSleeve: 11,
+  shoulderOverlay: 15,
   prop: 20,
   leftHand: 30,
   rightHand: 31,
@@ -81,6 +83,7 @@ export const BUILTIN_LAYER_IDS = {
   customFace: 'builtin:custom-face',
   leftSleeve: 'builtin:left-sleeve',
   rightSleeve: 'builtin:right-sleeve',
+  shoulderOverlay: 'builtin:shoulder-overlay',
   leftHand: 'builtin:left-hand',
   rightHand: 'builtin:right-hand',
 } as const;
@@ -163,16 +166,40 @@ export interface CompanionLayoutPlacement {
 export type CompanionSleeveStyle = 'puff' | 'straight' | 'short' | 'none';
 export type CompanionCuffStyle = 'lace' | 'band' | 'stripe' | 'none';
 
-export interface CompanionShoulderRuffleConfig {
+/**
+ * Configuration for the character's anatomical **shoulder/collar foreground part** (`shoulderOverlay`).
+ *
+ * Layered in front of upper-arm/sleeve shoulder joints (`z=15`) and behind foreground forearms,
+ * cuffs, hands, and held props — works uniformly for any outfit (lace ruffles, sailor collars,
+ * hoodies, overall straps, cardigans, or sleeveless bodices).
+ */
+export interface CompanionShoulderOverlayConfig {
   enabled: boolean;
+  /**
+   * How the shoulder/collar overlay part is derived:
+   * - `'collar-mask'`: masks the active layered outfit's upper collar/shoulder band (`yMin..yMax`
+   *   with smooth bottom feather) and punches out head/front-hair contours.
+   * - `'sprite-flanks'`: extracts left/right outer shoulder flanks directly from a flat single-PNG
+   *   idle sprite (for legacy single-sprite characters without separate outfit layers).
+   */
+  mode?: 'collar-mask' | 'sprite-flanks';
+  /** Top sprite-Y of the shoulder/collar part (default 152). */
   yMin?: number;
+  /** Bottom opaque sprite-Y of the shoulder/collar part (default 188 for collar-mask, 197 for sprite-flanks). */
   yMax?: number;
-  /** Keep FeiFei's warm-ink filter (`r >= b - 4`) when true; set false for dark/cool outfits. */
+  /** Bottom feather fade height in sprite pixels for `'collar-mask'` (default 10). */
+  featherPx?: number;
+  /** Taper the upper sleeve root behind wide overhanging shoulder edges (e.g. overhanging ruffles). */
+  taperSleeveRoot?: boolean;
+  /** Keep warm-ink edge filter (`r >= b - 4`) when using `'sprite-flanks'` mode. */
   warmInkOnly?: boolean;
 }
 
+/** @deprecated Renamed to `CompanionShoulderOverlayConfig` (generalized from outfit-specific ruffle to anatomical shoulder/collar part). */
+export type CompanionShoulderRuffleConfig = CompanionShoulderOverlayConfig;
+
 /**
- * Pure visual styling for a companion's outfit (sleeves, cuffs, hands, outline).
+ * Pure visual styling for a companion's outfit (sleeves, cuffs, hands, outline, shoulder overlay part).
  * Swapping an outfit only requires replacing sprites + this config object.
  */
 export interface CompanionOutfitStyle {
@@ -186,7 +213,14 @@ export interface CompanionOutfitStyle {
   outlineColor: string;
   handColor: string;
   handBlushColor?: string;
+  /** Anatomical shoulder/collar foreground part masking sleeve roots behind the collar/bodice. */
+  shoulderOverlay?: CompanionShoulderOverlayConfig;
+  /** @deprecated Use `shoulderOverlay` instead. */
   shoulderRuffle?: CompanionShoulderRuffleConfig;
+  /** Optional sleeve thickness multiplier (default 1.0; >1.0 compensates for sleek/non-overhanging shoulders). */
+  sleeveThicknessScale?: number;
+  /** Optional shoulder pivot inset in native sprite pixels (positive tucks narrower armless tops inward). */
+  shoulderInsetX?: number;
 }
 
 export interface CompanionRigConfig {

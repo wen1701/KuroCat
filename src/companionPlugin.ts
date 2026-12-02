@@ -126,6 +126,76 @@ export interface CompanionPerfStats {
   tier?: number;
 }
 
+export interface CompanionWardrobeItem {
+  id: string;
+  label: string;
+  emoji?: string;
+  tip?: string;
+  /** Optional category tag (e.g. 'hair-acc' | 'charm') */
+  group?: 'hair-acc' | 'charm';
+  /** Relative plugin asset path (e.g. 'assets/wardrobe/outfit_sailor-navy@2x.png') */
+  previewPath: string;
+  /** Thumbnail framing hint */
+  previewFit?: 'outfit' | 'hair' | 'accessory' | 'veil';
+}
+
+export interface CompanionWardrobePreset {
+  id: string;
+  label: string;
+  emoji?: string;
+  tip?: string;
+}
+
+export interface CompanionWardrobeSwatch {
+  id: string;
+  label: string;
+  color: string | null;
+  preview: string;
+}
+
+export interface CompanionWardrobeCatalog {
+  title?: string;
+  outfits: ReadonlyArray<CompanionWardrobeItem>;
+  hairs: ReadonlyArray<CompanionWardrobeItem>;
+  hairSwatches?: ReadonlyArray<CompanionWardrobeSwatch>;
+  accessories: ReadonlyArray<CompanionWardrobeItem>;
+  presets?: ReadonlyArray<CompanionWardrobePreset>;
+}
+
+export interface CompanionWardrobeSnapshot {
+  outfitId: string;
+  hairId: string;
+  hairColor: string | null;
+  accessoryIds: string[];
+}
+
+export type CompanionWardrobeCommand =
+  | { type: 'setOutfit'; id: string }
+  | { type: 'setHair'; id: string }
+  | { type: 'setHairColor'; color: string | null }
+  | { type: 'toggleAccessory'; id: string }
+  | { type: 'applyPreset'; presetId: string }
+  | { type: 'reset' };
+
+export interface CompanionWardrobeHostPayload {
+  pluginId: string;
+  revision?: string;
+  catalog: CompanionWardrobeCatalog;
+  state: CompanionWardrobeSnapshot;
+}
+
+export interface CompanionWardrobeBridge {
+  getCatalog(): CompanionWardrobeCatalog;
+  getState(): CompanionWardrobeSnapshot;
+  setOutfit(id: string): CompanionWardrobeSnapshot;
+  setHair(id: string): CompanionWardrobeSnapshot;
+  setHairColor(color: string | null): CompanionWardrobeSnapshot;
+  toggleAccessory(id: string): CompanionWardrobeSnapshot;
+  applyPreset?(presetId: string): CompanionWardrobeSnapshot;
+  reset(): CompanionWardrobeSnapshot;
+  reloadFromStorage?(): CompanionWardrobeSnapshot;
+}
+
 export interface CompanionRenderer {
   releaseSprites(): void;
   dispose?(): void;
@@ -190,6 +260,8 @@ export interface CompanionRenderer {
   onTabletState?(state: CompanionTabletState): void;
   /** Optional runtime stats for the host Performance Monitor (layer count, active actions, tier). */
   getPerfStats?(): CompanionPerfStats;
+  /** Optional Wardrobe Plugin bridge enabling live dress-up UI in desktop control panel & web host. */
+  getWardrobe?(): CompanionWardrobeBridge;
 }
 
 export interface CompanionPluginContext {

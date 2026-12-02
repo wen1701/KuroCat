@@ -1,7 +1,13 @@
 import './style.css';
 import { syncDeskOptions } from './deskOptions';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emit, listen } from '@tauri-apps/api/event';
+import {
+  resolvePluginAssetUrl,
+  type CompanionWardrobeCommand,
+  type CompanionWardrobeHostPayload,
+} from './companionPlugin';
+import { mountWardrobePluginPanel, type WardrobePanelHandle } from '../plugins/wardrobe/src';
 import { DEFAULT_TAIL_KEY_IDS, type KeyboardOrientation, type TailKeyMode } from './tailKeyTypes';
 import {
   DEFAULT_BUILTIN_CATS,
@@ -2378,9 +2384,60 @@ async function bootstrap(): Promise<void> {
       syncUI();
       syncPerfMonitorUI();
       renderFooterUpdateState();
+      void emit('kuro-wardrobe-request').catch(() => {});
       if (tabBodyEl) tabBodyEl.scrollTop = 0;
     } catch {}
   });
+
+  // Companion Wardrobe Plugin host mount (auto-visible only when active companion supports getWardrobe)
+  const wardrobeCardEl = document.getElementById('wardrobe-plugin-card') as HTMLElement | null;
+  const wardrobeTitleEl = document.getElementById('wardrobe-plugin-title') as HTMLElement | null;
+  const wardrobeMountEl = document.getElementById('wardrobe-plugin-mount') as HTMLElement | null;
+  const wardrobeCollapseBtn = document.getElementById('btn-wardrobe-collapse') as HTMLButtonElement | null;
+  let wardrobePanel: WardrobePanelHandle | null = null;
+  let wardrobePluginId = '';
+  let wardrobeRevision = '0';
+
+  if (wardrobeCollapseBtn && wardrobeMountEl && wardrobeCardEl) {
+    wardrobeCollapseBtn.addEventListener('click', () => {
+      const collapsed = wardrobeCardEl.classList.toggle('is-collapsed');
+      wardrobeCollapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      wardrobeMountEl.classList.toggle('hidden', collapsed);
+    });
+  }
+
+  const ensureWardrobePanel = (): WardrobePanelHandle | null => {
+    if (!wardrobeMountEl) return null;
+    if (!wardrobePanel) {
+      wardrobePanel = mountWardrobePluginPanel({
+        container: wardrobeMountEl,
+        resolvePreviewUrl: (previewPath: string) =>
+          resolvePluginAssetUrl(wardrobePluginId, previewPath, wardrobeRevision),
+        onCommand: (cmd: CompanionWardrobeCommand) => {
+          void emit('kuro-wardrobe-command', cmd).catch(() => {});
+        },
+      });
+    }
+    return wardrobePanel;
+  };
+
+  await listen<CompanionWardrobeHostPayload | null>('kuro-wardrobe-state', (ev) => {
+    const payload = ev.payload;
+    if (!wardrobeCardEl) return;
+    if (!payload) {
+      wardrobeCardEl.classList.add('hidden');
+      return;
+    }
+    wardrobePluginId = payload.pluginId;
+    wardrobeRevision = payload.revision || '0';
+    if (wardrobeTitleEl) {
+      wardrobeTitleEl.textContent = `👗 ${payload.catalog.title || '伴侣衣橱'}`;
+    }
+    wardrobeCardEl.classList.remove('hidden');
+    ensureWardrobePanel()?.update(payload.catalog, payload.state);
+  });
+
+  void emit('kuro-wardrobe-request').catch(() => {});
 }
 
 void bootstrap();

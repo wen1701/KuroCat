@@ -2306,6 +2306,11 @@ html.menu-paused * {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
 }
 
+.perf-hud-pill.hidden,
+.perf-hud-pill:empty {
+  display: none !important;
+}
+
 /* Control panel Performance Monitor telemetry grid */
 .perf-grid {
   display: grid;

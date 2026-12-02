@@ -1,10 +1,17 @@
-import type { CompanionLayout, CompanionRenderer } from '../../../src/companionPlugin';
+import type {
+  CompanionLayout,
+  CompanionRenderer,
+  CompanionWardrobeBridge,
+  CompanionWardrobeCatalog,
+  CompanionWardrobeSnapshot,
+} from '../../../src/companionPlugin';
 import {
   computeNaturalHangingElbow,
   computeTwoBoneElbow,
   drawBentStyledArm,
   drawStyledArm,
   drawStyledEdgePeekHands,
+  resolveShoulderOverlayConfig,
   type BentArmDrawPart,
 } from '../../kit';
 import {
@@ -12,6 +19,36 @@ import {
   FEIFEI_OUTFIT_PRESETS,
   type FeiFeiOutfitStyle,
 } from './outfit';
+import {
+  DEFAULT_FEIFEI_WARDROBE,
+  FEIFEI_HAIR_SWATCHES,
+  FEIFEI_WARDROBE_ACCESSORIES,
+  FEIFEI_WARDROBE_HAIRS,
+  FEIFEI_WARDROBE_OUTFITS,
+  FEIFEI_WARDROBE_PRESETS,
+  FEIFEI_WARDROBE_STORAGE_KEY,
+  FeiFeiWardrobeCompositor,
+  cloneWardrobeConfig,
+  getAccessoryMeta,
+  getHairMeta,
+  getOutfitMeta,
+  isDefaultClassicWardrobe,
+  loadStoredWardrobeConfig,
+  makeDefaultAccessory,
+  sanitizeWardrobeConfig,
+  saveStoredWardrobeConfig,
+  type FeiFeiWardrobeAccessoryId,
+  type FeiFeiWardrobeConfig,
+  type FeiFeiWardrobeHairId,
+  type FeiFeiWardrobeOutfitId,
+  type HairColorSwatch,
+  type PlacedHairAccessory,
+  type WardrobeAccessoryItem,
+  type WardrobeAssetResolver,
+  type WardrobeHairItem,
+  type WardrobeOutfitItem,
+  type WardrobePreset,
+} from './wardrobe';
 import {
   DEFAULT_CUSTOM_FACE,
   DEFAULT_FACE_STUDIO_CONFIG,
@@ -104,6 +141,37 @@ export {
   DEFAULT_FEIFEI_OUTFIT,
   FEIFEI_OUTFIT_PRESETS,
   type FeiFeiOutfitStyle,
+};
+
+export {
+  DEFAULT_FEIFEI_WARDROBE,
+  FEIFEI_HAIR_SWATCHES,
+  FEIFEI_WARDROBE_ACCESSORIES,
+  FEIFEI_WARDROBE_HAIRS,
+  FEIFEI_WARDROBE_OUTFITS,
+  FEIFEI_WARDROBE_PRESETS,
+  FEIFEI_WARDROBE_STORAGE_KEY,
+  FeiFeiWardrobeCompositor,
+  cloneWardrobeConfig,
+  getAccessoryMeta,
+  getHairMeta,
+  getOutfitMeta,
+  isDefaultClassicWardrobe,
+  loadStoredWardrobeConfig,
+  makeDefaultAccessory,
+  sanitizeWardrobeConfig,
+  saveStoredWardrobeConfig,
+  type FeiFeiWardrobeAccessoryId,
+  type FeiFeiWardrobeConfig,
+  type FeiFeiWardrobeHairId,
+  type FeiFeiWardrobeOutfitId,
+  type HairColorSwatch,
+  type PlacedHairAccessory,
+  type WardrobeAccessoryItem,
+  type WardrobeAssetResolver,
+  type WardrobeHairItem,
+  type WardrobeOutfitItem,
+  type WardrobePreset,
 };
 
 export {
@@ -445,7 +513,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
   private overlaysReady = false;
   private eyelessStripCanvas: HTMLCanvasElement | null = null;
   private blankFaceCanvas: HTMLCanvasElement | null = null;
-  private shoulderRufflesCanvas: HTMLCanvasElement | null = null;
+  private shoulderOverlayCanvas: HTMLCanvasElement | null = null;
   private shoulderCapsCanvas: HTMLCanvasElement | null = null;
 
   private lastKeyAt = -10000;
@@ -548,6 +616,8 @@ export class FeiFeiRenderer implements CompanionRenderer {
   private particles: FloatingParticle[] = [];
   private tuning: FeiFeiTuningConfig = loadStoredFeiFeiTuning();
   private faceStudio: FeiFeiFaceStudioConfig = loadStoredFaceStudioConfig();
+  private wardrobe: FeiFeiWardrobeConfig = loadStoredWardrobeConfig();
+  private wardrobeCompositor: FeiFeiWardrobeCompositor | null = null;
   private poseOverride: FeiFeiPoseOverride = 'auto';
   private expressionOverride: FeiFeiExpressionOverride = 'auto';
   private idleActivityOverride: FeiFeiIdleActivityOverride = 'auto';
@@ -557,15 +627,143 @@ export class FeiFeiRenderer implements CompanionRenderer {
   constructor(
     private readonly spriteUrls: FeiFeiSpriteUrls,
     outfit?: Partial<FeiFeiOutfitStyle>,
+    wardrobeResolver?: WardrobeAssetResolver,
   ) {
-    // Sprites are lazy-loaded on first render so non-FeiFei skins never decode 5 PNGs into RAM.
+    // Sprites are lazy-loaded on first render so non-FeiFei skins never decode PNGs into RAM.
+    const wardrobeSleeveStyle = getOutfitMeta(this.wardrobe.outfitId).sleeveStyle;
+    const baseStyle = outfit ? DEFAULT_FEIFEI_OUTFIT : wardrobeSleeveStyle;
+    const baseOverlay = resolveShoulderOverlayConfig(baseStyle);
+    const patchOverlay = outfit?.shoulderOverlay ?? outfit?.shoulderRuffle;
     this.outfit = {
-      ...DEFAULT_FEIFEI_OUTFIT,
+      ...baseStyle,
       ...(outfit ?? {}),
-      shoulderRuffle: {
-        ...DEFAULT_FEIFEI_OUTFIT.shoulderRuffle,
-        ...(outfit?.shoulderRuffle ?? {}),
-      } as FeiFeiOutfitStyle['shoulderRuffle'],
+      shoulderOverlay: {
+        ...baseOverlay,
+        ...(patchOverlay ?? {}),
+      },
+    };
+    if (wardrobeResolver) {
+      this.wardrobeCompositor = new FeiFeiWardrobeCompositor(wardrobeResolver);
+      if (!isDefaultClassicWardrobe(this.wardrobe)) {
+        void this.wardrobeCompositor.preloadConfig(this.wardrobe, true);
+      }
+    }
+  }
+
+  public setWardrobeUpdateHandler(cb: () => void): void {
+    this.wardrobeCompositor?.setOnUpdate(cb);
+  }
+
+  public getWardrobeConfig(): FeiFeiWardrobeConfig {
+    return cloneWardrobeConfig(this.wardrobe);
+  }
+
+  public setWardrobeConfig(patch: Partial<FeiFeiWardrobeConfig>, persist = true): FeiFeiWardrobeConfig {
+    const next = sanitizeWardrobeConfig({
+      ...this.wardrobe,
+      ...patch,
+      accessories: patch.accessories ?? this.wardrobe.accessories,
+    });
+    const prevOutfit = this.wardrobe.outfitId;
+    this.wardrobe = next;
+    if (next.outfitId !== prevOutfit) {
+      const sleeveStyle = getOutfitMeta(next.outfitId).sleeveStyle;
+      this.setOutfit({
+        ...sleeveStyle,
+        shoulderOverlay: { ...resolveShoulderOverlayConfig(sleeveStyle) },
+      });
+    }
+    if (persist) {
+      saveStoredWardrobeConfig(this.wardrobe);
+    }
+    if (this.wardrobeCompositor && !isDefaultClassicWardrobe(this.wardrobe)) {
+      void this.wardrobeCompositor.preloadConfig(this.wardrobe, true);
+    }
+    return this.getWardrobeConfig();
+  }
+
+  public toggleWardrobeAccessory(id: FeiFeiWardrobeAccessoryId): FeiFeiWardrobeConfig {
+    const exists = this.wardrobe.accessories.some((a) => a.id === id);
+    const nextAcc = exists
+      ? this.wardrobe.accessories.filter((a) => a.id !== id)
+      : [...this.wardrobe.accessories, makeDefaultAccessory(id)];
+    return this.setWardrobeConfig({ accessories: nextAcc });
+  }
+
+  public applyWardrobePreset(presetId: string): FeiFeiWardrobeConfig {
+    const preset = FEIFEI_WARDROBE_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return this.getWardrobeConfig();
+    return this.setWardrobeConfig(cloneWardrobeConfig(preset.config));
+  }
+
+  public resetWardrobe(): FeiFeiWardrobeConfig {
+    return this.setWardrobeConfig(cloneWardrobeConfig(DEFAULT_FEIFEI_WARDROBE));
+  }
+
+  public reloadWardrobeFromStorage(): FeiFeiWardrobeConfig {
+    return this.setWardrobeConfig(loadStoredWardrobeConfig(), false);
+  }
+
+  /** Standard KuroCat Wardrobe Plugin Bridge (`CompanionRenderer.getWardrobe`). */
+  public getWardrobe(): CompanionWardrobeBridge {
+    const toSnapshot = (cfg: FeiFeiWardrobeConfig): CompanionWardrobeSnapshot => ({
+      outfitId: cfg.outfitId,
+      hairId: cfg.hairId,
+      hairColor: cfg.hairColor,
+      accessoryIds: cfg.accessories.map((a) => a.id),
+    });
+
+    const catalog: CompanionWardrobeCatalog = {
+      title: '小飞飞衣橱',
+      outfits: FEIFEI_WARDROBE_OUTFITS.map((o) => ({
+        id: o.id,
+        label: o.label,
+        emoji: o.emoji,
+        tip: o.tip,
+        previewPath: `assets/wardrobe/${o.assetKey}`,
+        previewFit: 'outfit',
+      })),
+      hairs: FEIFEI_WARDROBE_HAIRS.map((h) => ({
+        id: h.id,
+        label: h.label,
+        emoji: h.emoji,
+        tip: h.tip,
+        previewPath: `assets/wardrobe/${h.frontAssetKey}`,
+        previewFit: 'hair',
+      })),
+      hairSwatches: FEIFEI_HAIR_SWATCHES.map((sw) => ({
+        id: sw.id,
+        label: sw.label,
+        color: sw.color,
+        preview: sw.preview,
+      })),
+      accessories: FEIFEI_WARDROBE_ACCESSORIES.map((a) => ({
+        id: a.id,
+        label: a.label,
+        emoji: a.emoji,
+        tip: a.tip,
+        group: a.group,
+        previewPath: `assets/wardrobe/${a.assetKey}`,
+        previewFit: a.fullFrame ? 'veil' : 'accessory',
+      })),
+      presets: FEIFEI_WARDROBE_PRESETS.map((p) => ({
+        id: p.id,
+        label: p.label,
+        emoji: p.emoji,
+        tip: p.tip,
+      })),
+    };
+
+    return {
+      getCatalog: () => catalog,
+      getState: () => toSnapshot(this.wardrobe),
+      setOutfit: (id: string) => toSnapshot(this.setWardrobeConfig({ outfitId: id as FeiFeiWardrobeOutfitId })),
+      setHair: (id: string) => toSnapshot(this.setWardrobeConfig({ hairId: id as FeiFeiWardrobeHairId })),
+      setHairColor: (color: string | null) => toSnapshot(this.setWardrobeConfig({ hairColor: color })),
+      toggleAccessory: (id: string) => toSnapshot(this.toggleWardrobeAccessory(id as FeiFeiWardrobeAccessoryId)),
+      applyPreset: (presetId: string) => toSnapshot(this.applyWardrobePreset(presetId)),
+      reset: () => toSnapshot(this.resetWardrobe()),
+      reloadFromStorage: () => toSnapshot(this.reloadWardrobeFromStorage()),
     };
   }
 
@@ -574,15 +772,14 @@ export class FeiFeiRenderer implements CompanionRenderer {
   }
 
   public setOutfit(patch: Partial<FeiFeiOutfitStyle>): FeiFeiOutfitStyle {
-    const prevRuffle = this.outfit.shoulderRuffle;
+    const prevOverlay = resolveShoulderOverlayConfig(this.outfit);
+    const patchOverlay = patch.shoulderOverlay ?? patch.shoulderRuffle;
     this.outfit = {
       ...this.outfit,
       ...patch,
-      shoulderRuffle: patch.shoulderRuffle
-        ? { ...this.outfit.shoulderRuffle, ...patch.shoulderRuffle }
-        : this.outfit.shoulderRuffle,
+      shoulderOverlay: patchOverlay ? { ...prevOverlay, ...patchOverlay } : prevOverlay,
     };
-    if (patch.shoulderRuffle !== undefined && patch.shoulderRuffle !== prevRuffle) {
+    if (patchOverlay !== undefined) {
       this.overlaysReady = false;
     }
     return this.getOutfit();
@@ -591,7 +788,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
   public resetOutfit(): FeiFeiOutfitStyle {
     return this.setOutfit({
       ...DEFAULT_FEIFEI_OUTFIT,
-      shoulderRuffle: { ...DEFAULT_FEIFEI_OUTFIT.shoulderRuffle! },
+      shoulderOverlay: { ...resolveShoulderOverlayConfig(DEFAULT_FEIFEI_OUTFIT) },
     });
   }
 
@@ -646,16 +843,17 @@ export class FeiFeiRenderer implements CompanionRenderer {
       this.blankFaceCanvas.height = 0;
       this.blankFaceCanvas = null;
     }
-    if (this.shoulderRufflesCanvas) {
-      this.shoulderRufflesCanvas.width = 0;
-      this.shoulderRufflesCanvas.height = 0;
-      this.shoulderRufflesCanvas = null;
+    if (this.shoulderOverlayCanvas) {
+      this.shoulderOverlayCanvas.width = 0;
+      this.shoulderOverlayCanvas.height = 0;
+      this.shoulderOverlayCanvas = null;
     }
     if (this.shoulderCapsCanvas) {
       this.shoulderCapsCanvas.width = 0;
       this.shoulderCapsCanvas.height = 0;
       this.shoulderCapsCanvas = null;
     }
+    this.wardrobeCompositor?.dispose();
     this.overlaysReady = false;
   }
 
@@ -2377,18 +2575,18 @@ export class FeiFeiRenderer implements CompanionRenderer {
       faceCanvas.getContext('2d')?.putImageData(faceData, 0, 0);
       this.blankFaceCanvas = faceCanvas;
 
-      // 3) Optional hand-drawn left & right shoulder lace ruffles extracted directly from `feifei_idle.png`:
-      //    Controlled by `this.outfit.shoulderRuffle` so flat-shoulder/cool-colored outfits can opt out cleanly.
-      //    Extends slightly across the outer half of each pink pinafore strap so inward-reaching sleeves stay
-      //    100% tucked behind the crisp lace seam without bleeding brown stroke lines over the ruffle!
-      const ruffleCfg = this.outfit.shoulderRuffle;
-      if (ruffleCfg?.enabled === false) {
-        this.shoulderRufflesCanvas = null;
+      // 3) Anatomical shoulder/collar foreground overlay part (`shoulderOverlay`):
+      //    When `mode === 'sprite-flanks'`, extracts left & right shoulder flanks directly from the flat
+      //    idle sprite so dynamic sleeves tuck cleanly behind overhanging shoulder edges.
+      //    (Layered outfits with `mode === 'collar-mask'` derive this part directly from `wardrobeCompositor`.)
+      const overlayCfg = resolveShoulderOverlayConfig(this.outfit);
+      if (!overlayCfg.enabled || overlayCfg.mode !== 'sprite-flanks') {
+        this.shoulderOverlayCanvas = null;
         this.shoulderCapsCanvas = null;
       } else {
-        const ruffleYMin = ruffleCfg?.yMin ?? 151;
-        const ruffleYMax = ruffleCfg?.yMax ?? 197;
-        const warmInkOnly = ruffleCfg?.warmInkOnly !== false;
+        const ruffleYMin = overlayCfg.yMin ?? 151;
+        const ruffleYMax = overlayCfg.yMax ?? 197;
+        const warmInkOnly = overlayCfg.warmInkOnly !== false;
         const ruffleCanvas = document.createElement('canvas');
         ruffleCanvas.width = SPRITE_W;
         ruffleCanvas.height = SPRITE_H;
@@ -2468,7 +2666,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
             }
           }
           rctx.putImageData(ruffleImg, 0, 0);
-          this.shoulderRufflesCanvas = ruffleCanvas;
+          this.shoulderOverlayCanvas = ruffleCanvas;
           this.shoulderCapsCanvas = null;
         }
       }
@@ -3343,8 +3541,17 @@ export class FeiFeiRenderer implements CompanionRenderer {
     }
 
     const sprites = this.ensureSprites();
-    const img = sprites[exprKey] || sprites.idle;
-    if (img && img.complete && img.naturalWidth > 0) {
+    const useCustomWardrobe = Boolean(this.wardrobeCompositor && !isDefaultClassicWardrobe(this.wardrobe));
+    const compositedWardrobe = useCustomWardrobe
+      ? this.wardrobeCompositor!.getCompositedSet(this.wardrobe)
+      : null;
+    const baseDrawable: CanvasImageSource | null = compositedWardrobe
+      ? compositedWardrobe[exprKey] || compositedWardrobe.idle
+      : sprites[exprKey] || sprites.idle;
+    const imgReady = compositedWardrobe
+      ? true
+      : Boolean(sprites.idle.complete && sprites.idle.naturalWidth > 0);
+    if (baseDrawable && imgReady) {
       this.ensureOverlays(sprites.idle);
       ctx.save();
       if (peekP < 0.05) {
@@ -3355,25 +3562,34 @@ export class FeiFeiRenderer implements CompanionRenderer {
       ctx.translate(g.charCenterX, g.pivotY);
       ctx.rotate(this.bodyTilt);
       ctx.scale(g.scaleX, g.scaleY);
-      ctx.drawImage(img, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
+      ctx.drawImage(baseDrawable, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
 
       if (composableFace) {
         ctx.save();
         ctx.translate(-g.drawW * 0.5, -g.drawH + g.pivotOff);
         ctx.scale(g.drawW / SPRITE_W, g.drawH / SPRITE_H);
         this.renderComposableCustomFace(ctx, composableFace, now, sprites.idle);
+        if (compositedWardrobe) {
+          this.wardrobeCompositor!.drawFrontHairAndAccessories(ctx, this.wardrobe);
+        }
         ctx.restore();
       } else if (customExpr) {
         ctx.save();
         ctx.translate(-g.drawW * 0.5, -g.drawH + g.pivotOff);
         ctx.scale(g.drawW / SPRITE_W, g.drawH / SPRITE_H);
         this.renderCustomExpression(ctx, customExpr, now, sprites.idle);
+        if (compositedWardrobe) {
+          this.wardrobeCompositor!.drawFrontHairAndAccessories(ctx, this.wardrobe);
+        }
         ctx.restore();
       } else if (exprKey === 'idle') {
         ctx.save();
         ctx.translate(-g.drawW * 0.5, -g.drawH + g.pivotOff);
         ctx.scale(g.drawW / SPRITE_W, g.drawH / SPRITE_H);
         this.renderLiveEyes(ctx, this.eyeGazeX, this.eyeGazeY, sprites.idle);
+        if (compositedWardrobe) {
+          this.wardrobeCompositor!.drawFrontHairAndAccessories(ctx, this.wardrobe);
+        }
         ctx.restore();
       }
 
@@ -3422,8 +3638,9 @@ export class FeiFeiRenderer implements CompanionRenderer {
     const g = this.computeGeom(now, layout);
     const dxNorm = this.tuning.pivotXSpread / Math.max(1, g.drawW);
     const dyNorm = this.tuning.pivotYOffset / Math.max(1, g.drawH);
-    const shL = g.spritePointToWorld(0.350 - dxNorm, 0.549 + dyNorm);
-    const shR = g.spritePointToWorld(0.650 + dxNorm, 0.549 + dyNorm);
+    const shInsetNorm = (this.outfit.shoulderInsetX ?? 0) / SPRITE_W;
+    const shL = g.spritePointToWorld(0.350 - dxNorm + shInsetNorm, 0.549 + dyNorm);
+    const shR = g.spritePointToWorld(0.650 + dxNorm - shInsetNorm, 0.549 + dyNorm);
     const anchor = g.spritePointToWorld(0.67, 0.42);
     const mouthW = g.spritePointToWorld(0.50, 0.436);
 
@@ -3673,17 +3890,22 @@ export class FeiFeiRenderer implements CompanionRenderer {
     let drawnR: { cx: number; cy: number; px: number; py: number };
 
     const bs = g.drawW / SPRITE_W;
-    const spritesForRuffle = this.ensureSprites();
-    const hasShoulderOverlays = Boolean(
-      this.ensureOverlays(spritesForRuffle.idle) && this.shoulderRufflesCanvas,
-    );
-    const drawFullShoulderRuffles = () => {
-      if (!hasShoulderOverlays) return;
+    const spritesForOverlay = this.ensureSprites();
+    const shoulderOverlayCfg = resolveShoulderOverlayConfig(this.outfit);
+    const shoulderOverlayDrawable: CanvasImageSource | null = !shoulderOverlayCfg.enabled
+      ? null
+      : shoulderOverlayCfg.mode === 'collar-mask' && this.wardrobeCompositor
+        ? this.wardrobeCompositor.getShoulderOverlay(this.wardrobe, shoulderOverlayCfg)
+        : this.ensureOverlays(spritesForOverlay.idle)
+          ? this.shoulderOverlayCanvas
+          : null;
+    const drawShoulderOverlay = () => {
+      if (!shoulderOverlayDrawable) return;
       ctx.save();
       ctx.translate(g.charCenterX, g.pivotY);
       ctx.rotate(this.bodyTilt);
       ctx.scale(g.scaleX, g.scaleY);
-      ctx.drawImage(this.shoulderRufflesCanvas!, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
+      ctx.drawImage(shoulderOverlayDrawable, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
       ctx.restore();
     };
     const drawBentArmPart = (
@@ -3780,7 +4002,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
           'sleeve',
         );
 
-        drawFullShoulderRuffles();
+        drawShoulderOverlay();
 
         this.drawPortraitBoard(
           ctx,
@@ -3829,7 +4051,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
           'sleeve',
         );
 
-        drawFullShoulderRuffles();
+        drawShoulderOverlay();
 
         this.drawPortraitBoard(
           ctx,
@@ -3874,7 +4096,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
       const elR = computeTwoBoneElbow(shR.x, shR.y, this.rightHand.x, this.rightHand.y, 'right', 29 * bs, 34 * bs, 0.35);
       drawBentArmPart(shL.x, shL.y, elL.x, elL.y, this.leftHand.x, this.leftHand.y, 'left', this.leftHand.squash, maxReachL, 'upper');
       drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'upper');
-      drawFullShoulderRuffles();
+      drawShoulderOverlay();
       drawnL = drawBentArmPart(shL.x, shL.y, elL.x, elL.y, this.leftHand.x, this.leftHand.y, 'left', this.leftHand.squash, maxReachL, 'forearm_cuff_hand');
       drawnR = drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'forearm_cuff_hand');
     } else if (isMilkActive && milkCycle && milkPose) {
@@ -3904,7 +4126,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
       );
       drawBentArmPart(shL.x, shL.y, elL.x, elL.y, this.leftHand.x, this.leftHand.y, 'left', this.leftHand.squash, maxReachL, 'upper');
       drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'upper');
-      drawFullShoulderRuffles();
+      drawShoulderOverlay();
       this.drawMilkBottle(ctx, milkPose, milkCycle, now, this.idleActivityBlend);
       drawnL = drawBentArmPart(shL.x, shL.y, elL.x, elL.y, this.leftHand.x, this.leftHand.y, 'left', this.leftHand.squash, maxReachL, 'forearm_cuff_hand');
       drawnR = drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'forearm_cuff_hand');
@@ -3933,7 +4155,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
         maxReachL,
       );
       drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'upper');
-      drawFullShoulderRuffles();
+      drawShoulderOverlay();
       drawBentArmPart(shR.x, shR.y, elR.x, elR.y, this.rightHand.x, this.rightHand.y, 'right', this.rightHand.squash, maxReachR, 'forearm_and_cuff');
       this.drawLollipop(
         ctx,
@@ -3975,7 +4197,7 @@ export class FeiFeiRenderer implements CompanionRenderer {
         maxReachR,
         sleepBendOverride,
       );
-      drawFullShoulderRuffles();
+      drawShoulderOverlay();
     }
 
     if (this.tuning.showPivotGizmo) {

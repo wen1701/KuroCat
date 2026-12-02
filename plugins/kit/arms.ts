@@ -1,4 +1,28 @@
-import type { ArmPoseTarget, CompanionOutfitStyle, CompanionRigConfig } from './types';
+import type {
+  ArmPoseTarget,
+  CompanionOutfitStyle,
+  CompanionRigConfig,
+  CompanionShoulderOverlayConfig,
+} from './types';
+
+/**
+ * Normalizes the outfit's anatomical shoulder/collar foreground overlay part config,
+ * supporting both the canonical `shoulderOverlay` field and the legacy `shoulderRuffle` alias.
+ */
+export function resolveShoulderOverlayConfig(
+  outfit: Pick<CompanionOutfitStyle, 'shoulderOverlay' | 'shoulderRuffle'>,
+): CompanionShoulderOverlayConfig {
+  const raw = outfit.shoulderOverlay ?? outfit.shoulderRuffle;
+  if (!raw) {
+    return { enabled: true, mode: 'sprite-flanks', taperSleeveRoot: true };
+  }
+  const mode = raw.mode ?? (outfit.shoulderOverlay ? 'collar-mask' : 'sprite-flanks');
+  return {
+    ...raw,
+    mode,
+    taperSleeveRoot: raw.taperSleeveRoot ?? (raw.enabled && mode === 'sprite-flanks'),
+  };
+}
 
 export interface StyledArmDrawParams {
   sx: number;
@@ -38,8 +62,9 @@ export function drawStyledArm(
   const drawCuff = part === 'full' || part === 'sleeve_and_cuff' || part === 'cuff_and_hand';
   const drawHand = part === 'full' || part === 'cuff_and_hand' || part === 'hand';
 
-  const th = rig.armThickness;
-  const hs = rig.handScale;
+  const sleeveScale = outfit.sleeveThicknessScale ?? 1;
+  const th = rig.armThickness * sleeveScale;
+  const hs = rig.handScale * Math.min(1.06, Math.max(0.94, Math.sqrt(sleeveScale)));
   const dx = targetX - sx;
   const dy = targetY - sy;
   const rawLen = Math.max(1, Math.hypot(dx, dy));
@@ -92,9 +117,13 @@ export function drawStyledArm(
 
   const isBare = outfit.sleeveStyle === 'none';
   const isShort = outfit.sleeveStyle === 'short';
-  const hasRuffle = outfit.shoulderRuffle?.enabled !== false && !isBare;
-  const rSh = (isBare ? 6.6 : 8.0) * th;
-  const rCuff = (outfit.sleeveStyle === 'puff' ? 11.4 : isBare ? 6.8 : 9.2) * th;
+  const isPuff = outfit.sleeveStyle === 'puff';
+  const overlayCfg = resolveShoulderOverlayConfig(outfit);
+  const taperRoot = !isBare && overlayCfg.enabled && Boolean(overlayCfg.taperSleeveRoot);
+  // Wide overhanging shoulder overlays tuck a tapered sleeve root beneath them;
+  // fitted collars/bodices expose the outer shoulder dome, so give them a fuller rounded silhouette.
+  const rSh = (isBare ? 6.6 : taperRoot ? 8.0 : isPuff ? 9.5 : 8.9) * th;
+  const rCuff = (isPuff ? 11.4 : isBare ? 6.8 : 10.4) * th;
   const wx = wristPt.x;
   const wy = wristPt.y;
 
@@ -131,7 +160,7 @@ export function drawStyledArm(
     ribbon: { left: Array<{ x: number; y: number }>; right: Array<{ x: number; y: number }>; SEG: number },
     fillStyle: string | CanvasGradient,
     strokeStyle: string,
-    capStart?: { x: number; y: number; r: number },
+    capStart?: { x: number; y: number; r: number; strokeArcAng?: number },
   ) => {
     ctx.beginPath();
     ctx.moveTo(ribbon.left[0].x, ribbon.left[0].y);
@@ -156,6 +185,17 @@ export function drawStyledArm(
     for (let i = 1; i <= ribbon.SEG; i++) ctx.lineTo(ribbon.left[i].x, ribbon.left[i].y);
     ctx.moveTo(ribbon.right[0].x, ribbon.right[0].y);
     for (let i = 1; i <= ribbon.SEG; i++) ctx.lineTo(ribbon.right[i].x, ribbon.right[i].y);
+    if (capStart?.strokeArcAng !== undefined) {
+      ctx.moveTo(ribbon.left[0].x, ribbon.left[0].y);
+      ctx.arc(
+        capStart.x,
+        capStart.y,
+        capStart.r,
+        capStart.strokeArcAng + Math.PI * 0.5,
+        capStart.strokeArcAng + Math.PI * 1.5,
+        false,
+      );
+    }
     ctx.stroke();
   };
 
@@ -195,12 +235,14 @@ export function drawStyledArm(
       grad.addColorStop(0, outfit.sleeveColors[0]);
       grad.addColorStop(0.45, outfit.sleeveColors[1]);
       grad.addColorStop(1, outfit.sleeveColors[2]);
-      const puffAmp = outfit.sleeveStyle === 'puff' ? 1.2 : 0.35;
-      const sleeveRibbon = buildRibbon(0, tWrist, rSh, rCuff, puffAmp, hasRuffle);
+      const puffAmp = isPuff ? (taperRoot ? 1.2 : 1.55) : 0.75;
+      const startPt = evalSpine(0);
+      const sleeveRibbon = buildRibbon(0, tWrist, rSh, rCuff, puffAmp, taperRoot);
       strokeAndFillRibbon(sleeveRibbon, grad, outfit.outlineColor, {
         x: sx,
         y: sy,
-        r: hasRuffle ? rSh * 0.58 : rSh,
+        r: taperRoot ? rSh * 0.58 : rSh,
+        strokeArcAng: taperRoot ? undefined : startPt.ang,
       });
 
       if (outfit.trimColor) {
@@ -437,8 +479,9 @@ export function drawBentStyledArm(
     part === 'cuff_and_hand';
   const drawHand = part === 'full' || part === 'forearm_cuff_hand' || part === 'cuff_and_hand' || part === 'hand';
 
-  const th = rig.armThickness;
-  const hs = rig.handScale;
+  const sleeveScale = outfit.sleeveThicknessScale ?? 1;
+  const th = rig.armThickness * sleeveScale;
+  const hs = rig.handScale * Math.min(1.06, Math.max(0.94, Math.sqrt(sleeveScale)));
 
   // Optional max reach clamp from shoulder
   let px = targetX;
@@ -456,10 +499,11 @@ export function drawBentStyledArm(
   const isBare = outfit.sleeveStyle === 'none';
   const isShort = outfit.sleeveStyle === 'short';
   const isPuff = outfit.sleeveStyle === 'puff';
-  const hasRuffle = outfit.shoulderRuffle?.enabled !== false && !isBare;
-  const rSh = (isPuff ? 8.8 : isBare ? 6.6 : 8.2) * th;
-  const rElbow = (isPuff ? 10.8 : isBare ? 6.8 : 9.2) * th;
-  const rCuff = (isPuff ? 11.6 : isBare ? 6.8 : 9.2) * th;
+  const overlayCfg = resolveShoulderOverlayConfig(outfit);
+  const taperRoot = !isBare && overlayCfg.enabled && Boolean(overlayCfg.taperSleeveRoot);
+  const rSh = (isBare ? 6.6 : taperRoot ? 8.8 : isPuff ? 9.6 : 9.0) * th;
+  const rElbow = (isPuff ? 11.0 : isBare ? 6.8 : 10.0) * th;
+  const rCuff = (isPuff ? 11.6 : isBare ? 6.8 : 10.4) * th;
 
   const outSign = side === 'left' ? -1 : 1;
 
@@ -554,7 +598,7 @@ export function drawBentStyledArm(
           return g;
         })();
     const puffAmp = isPuff ? 1.25 : 0.25;
-    const rib = buildSegRibbon(upperSeg.evalPt, rSh, rElbow, puffAmp, hasRuffle);
+    const rib = buildSegRibbon(upperSeg.evalPt, rSh, rElbow, puffAmp, taperRoot);
 
     ctx.beginPath();
     ctx.moveTo(rib.left[0].x, rib.left[0].y);
@@ -566,11 +610,12 @@ export function drawBentStyledArm(
 
     // Soft round fill caps at shoulder root & elbow joint
     ctx.beginPath();
-    ctx.arc(sx, sy, hasRuffle ? rSh * 0.56 : rSh, 0, Math.PI * 2);
+    ctx.arc(sx, sy, taperRoot ? rSh * 0.56 : rSh, 0, Math.PI * 2);
     ctx.arc(ex, ey, rElbow, 0, Math.PI * 2);
     ctx.fill();
 
-    // Crisp side outlines along upper arm
+    // Crisp side outlines along upper arm (plus rounded shoulder dome when outer shoulder is exposed)
+    const uStart = upperSeg.evalPt(0);
     ctx.strokeStyle = outfit.outlineColor;
     ctx.lineWidth = 2.2;
     ctx.lineCap = 'round';
@@ -580,6 +625,10 @@ export function drawBentStyledArm(
     for (let i = 1; i <= rib.SEG; i++) ctx.lineTo(rib.left[i].x, rib.left[i].y);
     ctx.moveTo(rib.right[0].x, rib.right[0].y);
     for (let i = 1; i <= rib.SEG; i++) ctx.lineTo(rib.right[i].x, rib.right[i].y);
+    if (!taperRoot) {
+      ctx.moveTo(rib.left[0].x, rib.left[0].y);
+      ctx.arc(sx, sy, rSh, uStart.ang + Math.PI * 0.5, uStart.ang + Math.PI * 1.5, false);
+    }
     ctx.stroke();
 
     // Exact outer elbow arc joining upper-arm outer edge smoothly into forearm outer edge

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "wardrobe",
+  "kind": "companion-wardrobe-plugin",
+  "name": "伴侣衣橱插件",
+  "localizedNames": {
+    "zh-CN": "伴侣衣橱",
+    "zh-TW": "伴侶衣櫥",
+    "en-US": "Companion Wardrobe",
+    "ja-JP": "コンパニオンワードローブ"
+  },
+  "emoji": "👗",
+  "version": "1.0.0",
+  "author": "KuroCat Community",
+  "description": "Pluggable 2D wardrobe panel & bridge extension for any KuroCat companion implementing CompanionRenderer.getWardrobe()."
+}

@@ -9,5 +9,12 @@ export default defineConfig({
     outDir: path.resolve(__dirname, 'dist-web'),
     emptyOutDir: true,
     assetsInlineLimit: 4096,
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'website/index.html'),
+        avatar: path.resolve(__dirname, 'website/avatar.html'),
+        avatarLab: path.resolve(__dirname, 'website/avatar-lab.html'),
+      },
+    },
   },
 });
