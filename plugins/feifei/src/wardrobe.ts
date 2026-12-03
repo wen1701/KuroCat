@@ -786,7 +786,7 @@ export class FeiFeiWardrobeCompositor {
   private readonly recolorCache = new Map<string, HTMLCanvasElement>();
   private readonly alphaCache = new Map<string, ImageData>();
   private cachedSet: CompositedWardrobeSet | null = null;
-  private cachedShoulderOverlay: { key: string; canvas: HTMLCanvasElement } | null = null;
+  private readonly shoulderOverlayCache = new Map<string, HTMLCanvasElement>();
   private onUpdate?: () => void;
 
   constructor(private readonly resolver: WardrobeAssetResolver, onUpdate?: () => void) {
@@ -826,6 +826,7 @@ export class FeiFeiWardrobeCompositor {
         if (loaded && loaded.naturalWidth > 0) {
           this.images.set(filename, loaded);
           this.cachedSet = null;
+          this.clearShoulderOverlayCache();
           this.onUpdate?.();
           return loaded;
         }
@@ -1044,6 +1045,14 @@ export class FeiFeiWardrobeCompositor {
     }
   }
 
+  private clearShoulderOverlayCache(): void {
+    for (const c of this.shoulderOverlayCache.values()) {
+      c.width = 0;
+      c.height = 0;
+    }
+    this.shoulderOverlayCache.clear();
+  }
+
   /**
    * Returns a cached @2x (480x624) collar/upper-torso overlay for the active wardrobe outfit.
    * Drawn AFTER sleeves/upper-arms in `renderForeground()` so dynamic sleeves emerge naturally
@@ -1061,8 +1070,9 @@ export class FeiFeiWardrobeCompositor {
     const featherPx = Math.max(1, overlayCfg?.featherPx ?? 10);
     const yFadeEnd = yMax + featherPx;
     const key = `${cfg.outfitId}|${cfg.hairId}|${yMin}|${yMax}|${featherPx}`;
-    if (this.cachedShoulderOverlay && this.cachedShoulderOverlay.key === key) {
-      return this.cachedShoulderOverlay.canvas;
+    const existing = this.shoulderOverlayCache.get(key);
+    if (existing) {
+      return existing;
     }
 
     const outfitImg = this.getLoadedImage(outfitMeta.assetKey);
@@ -1104,11 +1114,18 @@ export class FeiFeiWardrobeCompositor {
     }
     ctx.globalCompositeOperation = 'source-over';
 
-    if (this.cachedShoulderOverlay) {
-      this.cachedShoulderOverlay.canvas.width = 0;
-      this.cachedShoulderOverlay.canvas.height = 0;
+    this.shoulderOverlayCache.set(key, c);
+    if (this.shoulderOverlayCache.size > 6) {
+      const oldestKey = this.shoulderOverlayCache.keys().next().value;
+      if (oldestKey) {
+        const oldCanvas = this.shoulderOverlayCache.get(oldestKey);
+        if (oldCanvas) {
+          oldCanvas.width = 0;
+          oldCanvas.height = 0;
+        }
+        this.shoulderOverlayCache.delete(oldestKey);
+      }
     }
-    this.cachedShoulderOverlay = { key, canvas: c };
     return c;
   }
 
@@ -1213,10 +1230,6 @@ export class FeiFeiWardrobeCompositor {
       }
       this.cachedSet = null;
     }
-    if (this.cachedShoulderOverlay) {
-      this.cachedShoulderOverlay.canvas.width = 0;
-      this.cachedShoulderOverlay.canvas.height = 0;
-      this.cachedShoulderOverlay = null;
-    }
+    this.clearShoulderOverlayCache();
   }
 }

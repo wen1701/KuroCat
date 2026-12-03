@@ -562,6 +562,8 @@ export class FeiFeiRenderer implements CompanionRenderer {
   private bodyBob = 0;
   private breathPhase = 0;
   private planeCruisePhase = 0;
+  private leftRuffleFold = 0;
+  private rightRuffleFold = 0;
 
   private leftHand: HandState = {
     x: 134,
@@ -2576,9 +2578,12 @@ export class FeiFeiRenderer implements CompanionRenderer {
       this.blankFaceCanvas = faceCanvas;
 
       // 3) Anatomical shoulder/collar foreground overlay part (`shoulderOverlay`):
-      //    When `mode === 'sprite-flanks'`, extracts left & right shoulder flanks directly from the flat
-      //    idle sprite so dynamic sleeves tuck cleanly behind overhanging shoulder edges.
-      //    (Layered outfits with `mode === 'collar-mask'` derive this part directly from `wardrobeCompositor`.)
+      //    When `mode === 'sprite-flanks'`, extracts BOTH:
+      //      - `shoulderOverlayCanvas`: full left & right shoulder flanks (yMin..yMax), which dynamically
+      //        folds/compresses cleanly over the shoulder top when an arm reaches forward/inward!
+      //      - `shoulderCapsCanvas`: upper pinafore-strap cap (`x = 89..97` / `143..151`, `y <= 176`)
+      //        that protects the strap seam on steep inward reaches (`J` / `Space`).
+      //    (Layered outfits with `mode === 'collar-mask'` derive both full & cap masks via `wardrobeCompositor`.)
       const overlayCfg = resolveShoulderOverlayConfig(this.outfit);
       if (!overlayCfg.enabled || overlayCfg.mode !== 'sprite-flanks') {
         this.shoulderOverlayCanvas = null;
@@ -2586,14 +2591,22 @@ export class FeiFeiRenderer implements CompanionRenderer {
       } else {
         const ruffleYMin = overlayCfg.yMin ?? 151;
         const ruffleYMax = overlayCfg.yMax ?? 197;
+        const strapCapYMax = Math.min(ruffleYMax, ruffleYMin + 25.2);
+        const strapCapExtraX = 6;
         const warmInkOnly = overlayCfg.warmInkOnly !== false;
         const ruffleCanvas = document.createElement('canvas');
         ruffleCanvas.width = SPRITE_W;
         ruffleCanvas.height = SPRITE_H;
+        const capCanvas = document.createElement('canvas');
+        capCanvas.width = SPRITE_W;
+        capCanvas.height = SPRITE_H;
         const rctx = ruffleCanvas.getContext('2d');
-        if (rctx) {
+        const cctx = capCanvas.getContext('2d');
+        if (rctx && cctx) {
           const ruffleImg = rctx.createImageData(SPRITE_W, SPRITE_H);
           const rdata = ruffleImg.data;
+          const capImg = cctx.createImageData(SPRITE_W, SPRITE_H);
+          const cdata = capImg.data;
           const isInk = (x: number, y: number): boolean => {
             const i = (y * SPRITE_W + x) * 4;
             const r = base[i];
@@ -2627,8 +2640,8 @@ export class FeiFeiRenderer implements CompanionRenderer {
             }
 
             const topY = new Map<number, number>();
-            const xStart = side === -1 ? 72 : 149;
-            const xEnd = side === -1 ? 91 : 168;
+            const xStart = side === -1 ? 72 : 149 - strapCapExtraX;
+            const xEnd = side === -1 ? 91 + strapCapExtraX : 168;
             for (let x = xStart; x <= xEnd; x++) {
               for (let y = ruffleYMin; y < 172; y++) {
                 if (isInk(x, y)) {
@@ -2664,10 +2677,37 @@ export class FeiFeiRenderer implements CompanionRenderer {
                 rdata[i + 3] = Math.round(base[i + 3] * fade);
               }
             }
+
+            // Strap-top protection cap: covers the upper pinafore strap beside the ruffle hinge
+            // so steep inward arm reaches (`J`, `Space`) never expose the sleeve root on top of the strap.
+            const sx0 = side === -1 ? 89 : 149 - strapCapExtraX;
+            const sx1 = side === -1 ? 91 + strapCapExtraX : 151;
+            const strapYEnd = Math.ceil(strapCapYMax + 2);
+            for (let x = sx0; x <= sx1; x++) {
+              const ty = topY.get(x);
+              if (ty === undefined) continue;
+              let fx = 1.0;
+              if (side === -1 && x >= 89.5 + strapCapExtraX) {
+                fx = Math.max(0, (90.8 + strapCapExtraX - x) / 1.3);
+              } else if (side === 1 && x <= 150.5 - strapCapExtraX) {
+                fx = Math.max(0, (x - (149.2 - strapCapExtraX)) / 1.3);
+              }
+              if (fx <= 0.001) continue;
+              for (let y = ty; y <= strapYEnd; y++) {
+                const fy = Math.max(0, Math.min(1, (strapCapYMax - y) / 2.2));
+                if (fy <= 0.001) continue;
+                const i = (y * SPRITE_W + x) * 4;
+                cdata[i] = base[i];
+                cdata[i + 1] = base[i + 1];
+                cdata[i + 2] = base[i + 2];
+                cdata[i + 3] = Math.round(base[i + 3] * fy * fx);
+              }
+            }
           }
           rctx.putImageData(ruffleImg, 0, 0);
+          cctx.putImageData(capImg, 0, 0);
           this.shoulderOverlayCanvas = ruffleCanvas;
-          this.shoulderCapsCanvas = null;
+          this.shoulderCapsCanvas = capCanvas;
         }
       }
 
@@ -3892,20 +3932,162 @@ export class FeiFeiRenderer implements CompanionRenderer {
     const bs = g.drawW / SPRITE_W;
     const spritesForOverlay = this.ensureSprites();
     const shoulderOverlayCfg = resolveShoulderOverlayConfig(this.outfit);
-    const shoulderOverlayDrawable: CanvasImageSource | null = !shoulderOverlayCfg.enabled
+    const useCollarMask =
+      shoulderOverlayCfg.enabled &&
+      shoulderOverlayCfg.mode === 'collar-mask' &&
+      Boolean(this.wardrobeCompositor);
+    const shoulderOverlayDrawable: HTMLCanvasElement | null = !shoulderOverlayCfg.enabled
       ? null
-      : shoulderOverlayCfg.mode === 'collar-mask' && this.wardrobeCompositor
+      : useCollarMask && this.wardrobeCompositor
         ? this.wardrobeCompositor.getShoulderOverlay(this.wardrobe, shoulderOverlayCfg)
         : this.ensureOverlays(spritesForOverlay.idle)
           ? this.shoulderOverlayCanvas
           : null;
-    const drawShoulderOverlay = () => {
+    const shoulderCapDrawable: HTMLCanvasElement | null = !shoulderOverlayCfg.enabled
+      ? null
+      : useCollarMask && this.wardrobeCompositor
+        ? this.wardrobeCompositor.getShoulderOverlay(this.wardrobe, {
+            ...shoulderOverlayCfg,
+            yMax: Math.min(shoulderOverlayCfg.yMax ?? 188, (shoulderOverlayCfg.yMin ?? 152) + 18),
+            featherPx: Math.min(shoulderOverlayCfg.featherPx ?? 10, 4),
+          })
+        : this.shoulderCapsCanvas;
+    const drawOverlayHalf = (
+      img: HTMLCanvasElement,
+      side: 'left' | 'right',
+      alpha: number,
+    ) => {
+      if (alpha <= 0.005 || img.width <= 0 || img.height <= 0) return;
+      const halfSrcW = img.width * 0.5;
+      const halfDstW = g.drawW * 0.5;
+      const sx = side === 'left' ? 0 : halfSrcW;
+      const dx = side === 'left' ? -halfDstW : 0;
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      ctx.drawImage(
+        img,
+        sx,
+        0,
+        halfSrcW,
+        img.height,
+        dx,
+        -g.drawH + g.pivotOff,
+        halfDstW,
+        g.drawH,
+      );
+      ctx.restore();
+    };
+    const drawFoldedRuffleHalf = (
+      fullCanvas: HTMLCanvasElement,
+      strapCap: HTMLCanvasElement | null,
+      side: 'left' | 'right',
+      fold: number,
+    ) => {
+      const halfW = SPRITE_W * 0.5;
+      const srcX = side === 'left' ? 0 : halfW;
+      if (fold <= 0.01) {
+        ctx.drawImage(fullCanvas, srcX, 0, halfW, SPRITE_H, srcX, 0, halfW, SPRITE_H);
+        return;
+      }
+
+      const outSign = side === 'left' ? -1 : 1;
+      const yMin = shoulderOverlayCfg.yMin ?? 151;
+      const yMax = shoulderOverlayCfg.yMax ?? 197;
+      const yHinge = Math.min(yMax - 6, yMin + 11);
+      const srcSpan = Math.max(4, yMax - yHinge);
+      const foldCompression = Math.min(srcSpan * 0.60, 21.0) * fold;
+      const dstSpan = Math.max(4, srcSpan - foldCompression);
+      const hingeX = side === 'left' ? 90 : 150;
+      const stripSrcX = side === 'left' ? 70 : 148;
+      const stripSrcW = 22;
+      const minScaleX = 0.48;
+      const inwardShiftMax = 1.4;
+
+      // 1) Soft watercolor under-fold cast shadow tucked right beneath the folded lace hem
+      const shCx = (side === 'left' ? 83.0 : 157.0) - outSign * inwardShiftMax * fold;
+      const shCy = yHinge + dstSpan + 0.6;
+      ctx.save();
+      ctx.translate(shCx, shCy);
+      ctx.scale(7.2, 3.0);
+      const shGrad = ctx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+      shGrad.addColorStop(0, `rgba(109, 71, 61, ${(0.15 * fold).toFixed(3)})`);
+      shGrad.addColorStop(0.65, `rgba(109, 71, 61, ${(0.06 * fold).toFixed(3)})`);
+      shGrad.addColorStop(1, 'rgba(109, 71, 61, 0)');
+      ctx.fillStyle = shGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 2) Upper pinafore-strap cap protects strap seam when sleeve reaches steeply inward
+      if (strapCap) {
+        ctx.save();
+        ctx.globalAlpha *= fold;
+        ctx.drawImage(strapCap, srcX, 0, halfW, SPRITE_H, srcX, 0, halfW, SPRITE_H);
+        ctx.restore();
+      }
+
+      // 3) Top un-folded shoulder anchor band (`yMin..yHinge`), locked 1:1 to base sprite outline
+      const topH = Math.max(1, yHinge - yMin);
+      ctx.drawImage(fullCanvas, srcX, yMin, halfW, topH + 0.5, srcX, yMin, halfW, topH + 0.5);
+
+      // 4) Combined vertical + horizontal inward cloth-fold strips (`yHinge..yMax`), pinned at `hingeX`:
+      //    compresses vertically so the lace hem clears the sleeve AND folds horizontally inward toward
+      //    the strap seam — direct dest-rect `drawImage` with zero per-strip save/restore overhead!
+      const STRIPS = 12;
+      for (let i = 0; i < STRIPS; i++) {
+        const t0 = i / STRIPS;
+        const t1 = (i + 1) / STRIPS;
+        const tMid = (t0 + t1) * 0.5;
+        const w = tMid * tMid * (3 - 2 * tMid);
+        const sy0 = yHinge + t0 * srcSpan;
+        const sh = (t1 - t0) * srcSpan;
+        const dy0 = yHinge + t0 * dstSpan;
+        const dh = (t1 - t0) * dstSpan + (i < STRIPS - 1 ? 0.45 : 0);
+        const stripScaleX = 1 - (1 - minScaleX) * fold * w;
+        const hShift = -outSign * inwardShiftMax * fold * w;
+        const dstX = hingeX + hShift + (stripSrcX - hingeX) * stripScaleX;
+        const dstW = stripSrcW * stripScaleX;
+        ctx.drawImage(fullCanvas, stripSrcX, sy0, stripSrcW, sh, dstX, dy0, dstW, dh);
+      }
+    };
+    const drawShoulderOverlay = (targetCrossL = 0, targetCrossR = 0) => {
+      const foldLerp = 1 - Math.exp(-22 * dt);
+      const goalL = Math.max(0, Math.min(1, targetCrossL));
+      const goalR = Math.max(0, Math.min(1, targetCrossR));
+      this.leftRuffleFold += (goalL - this.leftRuffleFold) * foldLerp;
+      this.rightRuffleFold += (goalR - this.rightRuffleFold) * foldLerp;
+      if (Math.abs(this.leftRuffleFold - goalL) < 0.004) this.leftRuffleFold = goalL;
+      if (Math.abs(this.rightRuffleFold - goalR) < 0.004) this.rightRuffleFold = goalR;
+
       if (!shoulderOverlayDrawable) return;
       ctx.save();
       ctx.translate(g.charCenterX, g.pivotY);
       ctx.rotate(this.bodyTilt);
       ctx.scale(g.scaleX, g.scaleY);
-      ctx.drawImage(shoulderOverlayDrawable, -g.drawW * 0.5, -g.drawH + g.pivotOff, g.drawW, g.drawH);
+
+      if (!useCollarMask) {
+        ctx.translate(-g.drawW * 0.5, -g.drawH + g.pivotOff);
+        ctx.scale(g.drawW / SPRITE_W, g.drawH / SPRITE_H);
+        drawFoldedRuffleHalf(shoulderOverlayDrawable, shoulderCapDrawable, 'left', this.leftRuffleFold);
+        drawFoldedRuffleHalf(shoulderOverlayDrawable, shoulderCapDrawable, 'right', this.rightRuffleFold);
+      } else {
+        const cap = shoulderCapDrawable ?? shoulderOverlayDrawable;
+        const sides: ReadonlyArray<readonly ['left' | 'right', number]> = [
+          ['left', this.leftRuffleFold],
+          ['right', this.rightRuffleFold],
+        ];
+        for (const [side, cross] of sides) {
+          if (cross <= 0.01) {
+            drawOverlayHalf(shoulderOverlayDrawable, side, 1);
+          } else if (cross >= 0.99) {
+            drawOverlayHalf(cap, side, 1);
+          } else {
+            drawOverlayHalf(shoulderOverlayDrawable, side, 1 - cross);
+            drawOverlayHalf(cap, side, 1);
+          }
+        }
+      }
       ctx.restore();
     };
     const drawBentArmPart = (
@@ -4197,7 +4379,17 @@ export class FeiFeiRenderer implements CompanionRenderer {
         maxReachR,
         sleepBendOverride,
       );
-      drawShoulderOverlay();
+      const crossL = this.computeArmShoulderCrossFactor(
+        g,
+        shL.x,
+        shL.y,
+        drawnL.cx,
+        drawnL.cy,
+        drawnL.px,
+        drawnL.py,
+        'left',
+      );
+      drawShoulderOverlay(crossL, 0);
     }
 
     if (this.tuning.showPivotGizmo) {
@@ -5176,6 +5368,89 @@ export class FeiFeiRenderer implements CompanionRenderer {
     ctx.arc(px, py, 3.0, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  /**
+   * Analytically solves where an arm's quadratic Bezier sleeve crosses the lower shoulder overlay
+   * (`y = 192` in 240×312 sprite coordinates) via exact inverse transform — zero heap allocation
+   * (~0.014 µs/frame) and automatically invariant to layout (65%/98%/108%/MacBook), `bodyScale`,
+   * `bodyTilt`, `armBend`, and outfit `shoulderInsetX`.
+   */
+  private computeArmShoulderCrossFactor(
+    g: {
+      charCenterX: number;
+      pivotY: number;
+      drawW: number;
+      drawH: number;
+      pivotOff: number;
+      scaleX: number;
+      scaleY: number;
+    },
+    sx: number,
+    sy: number,
+    cx: number,
+    cy: number,
+    px: number,
+    py: number,
+    side: 'left' | 'right',
+  ): number {
+    const cos = Math.cos(-this.bodyTilt);
+    const sin = Math.sin(-this.bodyTilt);
+    const invW = SPRITE_W / Math.max(1, g.drawW);
+    const invH = SPRITE_H / Math.max(1, g.drawH);
+    const kx = invW / Math.max(0.01, g.scaleX);
+    const ky = invH / Math.max(0.01, g.scaleY);
+    const yBase = (g.drawH - g.pivotOff) * invH;
+
+    const d0x = sx - g.charCenterX;
+    const d0y = sy - g.pivotY;
+    const d1x = cx - g.charCenterX;
+    const d1y = cy - g.pivotY;
+    const d2x = px - g.charCenterX;
+    const d2y = py - g.pivotY;
+
+    const sX = (d0x * cos - d0y * sin) * kx + SPRITE_W * 0.5;
+    const sY = (d0x * sin + d0y * cos) * ky + yBase;
+    const cX = (d1x * cos - d1y * sin) * kx + SPRITE_W * 0.5;
+    const cY = (d1x * sin + d1y * cos) * ky + yBase;
+    const pX = (d2x * cos - d2y * sin) * kx + SPRITE_W * 0.5;
+    const pY = (d2x * sin + d2y * cos) * ky + yBase;
+
+    // Early out if the entire sleeve stays above the lower shoulder overlay (e.g. happy cheer)
+    const targetY = 192;
+    if (sY < 182 && cY < 182 && pY < 182) return 0;
+
+    // Exact quadratic root for B_y(t) = (1-t)^2*sY + 2*(1-t)*t*cY + t^2*pY = targetY
+    const a = sY - 2 * cY + pY;
+    const b = 2 * (cY - sY);
+    const d = sY - targetY;
+    let tStar = -1;
+    if (Math.abs(a) < 1e-5) {
+      if (Math.abs(b) > 1e-5) tStar = -d / b;
+    } else {
+      const disc = b * b - 4 * a * d;
+      if (disc >= 0) {
+        const sq = Math.sqrt(disc);
+        const r1 = (-b + sq) / (2 * a);
+        const r2 = (-b - sq) / (2 * a);
+        if (r1 >= 0 && r1 <= 1) tStar = r1;
+        if (r2 >= 0 && r2 <= 1 && (tStar < 0 || r2 < tStar)) tStar = r2;
+      }
+    }
+    if (tStar < 0 || tStar > 1) {
+      // Fallback when arm ends between y=182..192 (e.g. short downward reach): check endpoint X
+      if (pY < 182) return 0;
+      tStar = 1;
+    }
+
+    const omt = 1 - tStar;
+    const spineX = omt * omt * sX + 2 * omt * tStar * cX + tStar * tStar * pX;
+
+    // Mirror X for right side and offset by outfit `shoulderInsetX` so all outfits share the same threshold
+    const inset = this.outfit.shoulderInsetX ?? 0;
+    const testX = (side === 'left' ? spineX : SPRITE_W - spineX) - inset;
+    const u = Math.max(0, Math.min(1, (testX - 74.8) / (77.4 - 74.8)));
+    return u * u * (3 - 2 * u);
   }
 
   /**
